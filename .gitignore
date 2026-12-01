@@ -27,3 +27,6 @@ _*.jl
 test/test_systems/
 TODO_thermalms_ed_dispatch.md
 unused_audit.md
+
+# graphify knowledge graph (rebuild locally with /graphify .)
+graphify-out/
