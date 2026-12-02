@@ -118,6 +118,13 @@ existing capacity (`market_project_creator.jl:299`); non-ORDC reserve scaling by
 - Julia: `/home/aayad/.juliaup/bin/julia` (use the absolute path in batch scripts). — 2026-11-14
 - **Plotting:** system `python3` has numpy/pandas only via user site-packages (`python3 -I` hides them) and a broken
   matplotlib; use `/nopt/nlr/apps/kestrel-cpu/anaconda3/2025.12-2/bin/python`. — 2026-11-14
+  Post-processing and plotting of runs: see the `emis-postprocessing` skill. — 2026-12-01
 - `ls` is aliased to `ls -l`; `ls -d $VAR` in scripts produces extra fields. — 2026-11-14
 - **`sacct` shows `COMPLETED 0:0` even when Julia fails** inside a torc/batch job; always read the job's log. — 2026-11
 - Short jobs: partition `short` (4 h limit), account `gmlcmarkets`. — 2026-11-14
+- **Kestrel's system Python went 3.6 → 3.9 (`/usr/bin/python3` = 3.9.25; `/usr/lib64/libpython3.6m.so.1.0` is gone).**
+  PyCall in the shared depot (`/projects/gridra/aayad/julia/packages/PyCall/1gn3u/deps/deps.jl`, built Feb 16) still
+  points at the 3.6 library, so any fresh precompile of PyCall/PyPlot fails, and with it `using EMISAgentSimulation`
+  (EMIS depends on PyPlot). Seen in post-processing job 20160880 and with `julia --project=. -e 'using PyPlot'` in this
+  repo. Jobs already running keep working; restarts and new runs fail. The fix is `Pkg.build("PyCall")` with `PYTHON`
+  set to a Python that has matplotlib. It rewrites the shared deps.jl for every env. — 2026-12-01

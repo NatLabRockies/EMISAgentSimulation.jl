@@ -2,6 +2,8 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import os
+from viz_config import *   # --results-dir/--runs/--labels/--plot-dir/--formats/--dpi, same flags as viz.py
+from viz_utils import save_figure
 
 scenario_dict = {
     # '20241219_High_RECT_Conv_ORDC_No_Cap_wo_md_4sdes_12ldes_storff_High_RPS':  'Convolution ORDC',
@@ -26,10 +28,12 @@ scenario_dict = {
     # '20241221_High_RECT_Static_ORDC_IRM_Cap_wo_md_4sdes_12ldes_storff_disco_y4_High_RPS': 'Remove Cap. Mkt. Year 4'
     '20250217_no_sdes_Static_ORDC_IRM_Cap_wo_md_version_update_22_yrs_High_RPS': 'Static Cap. Mkt.',
 }
+if cli.runs is not None:
+    scenario_dict = dict(zip(scenarios_list, map_name_scenario['rename']))
 
 for scenario, scenario_name in scenario_dict.items():
 
-    df = pd.read_csv(f"{scenario}/pras_results.csv", parse_dates =[0], date_format="ISO8601")
+    df = pd.read_csv(os.path.join(root_dir, scenario, "pras_results.csv") if cli.results_dir is not None else f"{scenario}/pras_results.csv", parse_dates =[0], date_format="ISO8601")
     df["weather_year"] = df["timestamp"].dt.year - df["timestamp"].dt.year.min() + 1
     df["hour"] = df["timestamp"].dt.day_of_year * 24 + df["timestamp"].dt.hour - 24
     df["day"] = df["timestamp"].dt.day_of_year + 1
@@ -54,8 +58,8 @@ for scenario, scenario_name in scenario_dict.items():
         plt.title(f"Shortfall (MWh) for Investment Year {name[0]} and Load Scenario {name[1]}", fontsize = 20)
         # plt.suptitle(f"Scenario: {scenario_name}", fontsize = 20)
         plt.tight_layout(rect=[0, 0, 1, 0.95])
-        results_dir = f"figures_Aug31/ResourceAdequacy/PRASResults/{scenario_name}"
+        results_dir = os.path.join(plot_dir, "ResourceAdequacy", "PRASResults", scenario_name) if cli.plot_dir is not None else f"figures_Aug31/ResourceAdequacy/PRASResults/{scenario_name}"
         if not os.path.isdir(results_dir):
             os.makedirs(results_dir)
-        plt.savefig(f"{results_dir}/shortfall_scenario_{name[1]}_year_{name[0]}.jpg")
+        save_figure(f"{results_dir}/shortfall_scenario_{name[1]}_year_{name[0]}.jpg")
         plt.close()

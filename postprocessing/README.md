@@ -1,10 +1,18 @@
-# EMISPostProcessing.jl
+# EMIS post-processing
+
+Ported from `GS_EMIS_packages_AAYAD/EMISPostProcessing.jl` (Dec 2026). **Outputs are CSV only.** The code still calls
+`XLSX.openxlsx(...".xlsx")`, but `XLSX` is bound to `src/utils/csv_workbook.jl`, which writes each workbook as
+`<name>.csv` (only the default sheet) or as a folder `<name>/` with one `<sheet>.csv` per sheet plus
+`_sheet_order.csv`. Each CSV holds the sheet's exact cells (hourly sheets have no header row). The plotting
+(`../plotting`, `read_workbook`) reads this layout. The combined cross-run workbook (`combine_sheet`) was Excel-only
+and is no longer produced. Tests: `../test/postprocessing_plotting/`; usage notes: `.claude/skills/emis-postprocessing`.
+
 
 A Julia package for post-processing EMIS (Electricity Market Investment Simulation) analysis results. This package processes simulation outputs from EMIS agent-based market simulations to generate comprehensive reports, financial analyses, and resource adequacy assessments.
 
 ## Overview
 
-This package handles the post-processing of multi-year electricity market simulations that include various resource types (thermal, renewable, storage), different market designs, and investor decision-making under uncertainty. The package generates detailed Excel reports, capacity analysis, financial metrics, and reliability assessments.
+This package handles the post-processing of multi-year electricity market simulations that include various resource types (thermal, renewable, storage), different market designs, and investor decision-making under uncertainty. The package generates detailed CSV reports, capacity analysis, financial metrics, and reliability assessments.
 
 ## Main Files
 
@@ -29,15 +37,16 @@ before. Flags override them:
 | `--case-data DIR` | that run's case config folder (`markets_data`, reserve penalties); repeat in `--run` order | `case/base_dir` + `case/name` from the run's year-1 checkpoint |
 | `--num-years N` | years to process | 15 |
 | `--num-zones N` | zones in the system (ERCOT 8, RTS-GMLC 3) | 8 |
-| `--output-dir DIR` | one subfolder per run plus the combined workbook | `output_dir/Results` |
+| `--output-dir DIR` | one subfolder per run | `output_dir/Results` |
 | `--scenario NAME` | load/weather scenario | `scenario_1` |
-| `--category NAME` | category label | `High_RPS` |
+| `--category NAME` | category label; must be a substring of every `--run` name, otherwise the per-case tables (capacity, costs, revenues, NPV, cashflows) are empty. With `--run` the script stops if no run name contains it | `High_RPS` |
 
 ```
 sbatch run_post_processing.sh --num-years 6 --num-zones 3 --output-dir /path/to/out \
     --run /kfs3/scratch/.../Results/no_ordc_rts_6yr_19834715 --run /kfs3/scratch/.../Results/step_ordc_rts_6yr_19834716
 ```
-Submit from this folder (`logs/` and `--project=.` are relative to it). The environment (git-ignored Manifest) was
+Submit from this folder (`postprocessing/`; `logs/` and `--project=.` are relative to it). The environment points
+EMISAgentSimulation at this repository (`[sources]` path `..`). The environment (git-ignored Manifest) was
 re-seeded on 2026-11-11 from `EMISAgentSimulation.jl/Manifest.toml` (PowerSimulations 0.37.1, PowerSystems 5.12.3,
 Julia 1.12.7) plus Revise/XLSX/Cbc/Gurobi; the old one still pinned PowerSimulations 0.31 and could no longer load the
 current EMIS code. `run_post_processing.sh` now uses the juliaup Julia (1.12.7) instead of `module load julia` (1.12.6).
@@ -80,8 +89,13 @@ current EMIS code. `run_post_processing.sh` now uses the juliaup Julia (1.12.7) 
 
 **Use this file when:** You need capacity planning insights, resource adequacy assessments, or retirement/build statistics.
 
+### `utils/csv_workbook.jl`
+**CSV writer with the XLSX.jl API** used by the modules below (see top of this README).
+
 ### `utils/xlsx_processing_utils.jl`
-**Excel file manipulation utilities** for combining and formatting reports.
+`write_to_excel!` (chunked table writer, on top of the CSV writer). The cross-run `combine_sheet` was removed.
+
+**(Original description, Excel-only parts removed)** utilities for formatting reports.
 
 **Key Features:**
 - Combines multiple Excel files from different scenarios
@@ -129,6 +143,6 @@ current EMIS code. `run_post_processing.sh` now uses the juliaup Julia (1.12.7) 
 1. Configure paths and scenarios in `emis_post_processing.jl`
 2. Set resource types and analysis years
 3. Run the main script to process all scenarios
-4. Find Excel reports and CSV outputs in the specified output directories
+4. Find the CSV outputs in the specified output directories
 
 The package is designed for batch processing of multiple scenarios with consistent output formatting for comparative analysis.

@@ -20,7 +20,9 @@ using StatsBase
 using Statistics
 using TimeSeries
 const TS = TimeSeries
-using XLSX
+# No Excel output: the XLSX calls below are served by a CSV writer with the same API (see utils/csv_workbook.jl)
+include("utils/csv_workbook.jl")
+const XLSX = CSVWorkbook
 using AxisArrays
 using TimerOutputs
 TO = TimerOutput()
@@ -129,6 +131,13 @@ if haskey(cli, "run")
         isdir(cdir) || error("Case config folder not found for $d: $cdir (pass --case-data)")
         (basename(d), dirname(d), cdir)
     end
+    # The per-case tables (capacity, generation, costs, revenues, NPV, cashflows) only get a row for a run whose name
+    # contains a category (`occursin(cat, scenario)` in input_parsing.jl); otherwise they are written with a header only.
+    for (name, _, _) in runs
+        any(cat -> occursin(cat, name), categoryvector) ||
+            error("Run name $name contains no category $(categoryvector): the cost/revenue/NPV tables would be empty. " *
+                  "Pass --category with a part of the run name, e.g. --category $name")
+    end
 else
     # Raw simulation output and static case config (markets_data, reserve penalties, etc.) both
     # live under a per-case-family directory, keyed by the scenario name without the run timestamp
@@ -178,12 +187,3 @@ for (i, (scenario_name, scenario_results_dir, case_config_dir)) in enumerate(run
 
     println("-----------------------------------------")
 end
-
-# # ###  combine all sheetnames
-# combine_sheet writes its combined output directly into output_base_dir, so a rerun must not
-# pick up loose .xlsx files or non-scenario folders (e.g. plots_*) left there by a prior run —
-# only the actual per-scenario output subfolders.
-output_folders = readdir(output_base_dir)
-output_folders = filter(x -> isdir(joinpath(output_base_dir, x)) && !occursin("figures", x) && !startswith(x, "plots_"), output_folders)
-output_folders = [joinpath(output_base_dir, folder) for folder in output_folders]
-combine_sheet(output_folders, output_base_dir)

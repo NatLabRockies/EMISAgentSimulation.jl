@@ -6,14 +6,45 @@ viz_utils.py can resolve these as module globals regardless of which script
 """
 import pandas as pd
 import os
+import argparse
+
+# ---------------------------------
+# ------ Command-line flags -------
+# ---------------------------------
+# With no flags the settings in this file are used as before. Flags override them:
+#   --results-dir DIR   post-processing output folder holding one subfolder per run (was root_dir)
+#   --runs R [R ...]    run subfolders to plot (all_scenarios_list and scenarios_list)
+#   --labels L [L ...]  display name per run, in --runs order (map_name_scenario); default: the run names
+#   --num-years N       years to plot (all_years_list, and the divisor of the average annual system cost)
+#   --plot-dir DIR      where figures go (default: <results-dir>/plots_20260915)
+#   --formats F         comma-separated figure formats, e.g. png,pdf (default: png,pdf)
+#   --dpi N             figure resolution (default: 300)
+_parser = argparse.ArgumentParser(description="EMIS plotting (reads post-processing CSV output)")
+_parser.add_argument("--results-dir")
+_parser.add_argument("--runs", nargs="+")
+_parser.add_argument("--labels", nargs="+")
+_parser.add_argument("--num-years", type=int)
+_parser.add_argument("--plot-dir")
+_parser.add_argument("--formats", default="png,pdf")
+_parser.add_argument("--dpi", type=int, default=300)
+cli, _ = _parser.parse_known_args()   # known-only so the module also imports inside Jupyter
+if cli.labels is not None and (cli.runs is None or len(cli.labels) != len(cli.runs)):
+    _parser.error("--labels needs --runs, one label per run")
+
+fig_formats = [f.strip().lstrip(".") for f in cli.formats.split(",") if f.strip()]
+fig_dpi = cli.dpi
 
 # ---------------------------------
 # -------- Directories ------------
 # ---------------------------------
 root_dir = "/projects/gmlcmarkets/Phase2_EMIS_Analysis/GS_AAYAD/Output_processing/Results"
 plot_dir = "plots_20260915"
+if cli.results_dir is not None:
+    root_dir = os.path.abspath(cli.results_dir)
 # directory of figures/plots (output directory): Check if it exists, otherwise create it
 plot_dir = os.path.join(root_dir, plot_dir)     
+if cli.plot_dir is not None:
+    plot_dir = os.path.abspath(cli.plot_dir)
 if not os.path.exists(plot_dir):
     os.makedirs(plot_dir)
 
@@ -63,7 +94,8 @@ GSw_res_tag = '(res) '                                  # tag added to reserves 
 # ---------------------------------
 # ---------- User Inputs ----------
 # ---------------------------------
-all_years_list = [str(x) for x in list(range(1,16,1))] # list of all years
+num_years = cli.num_years if cli.num_years is not None else 15
+all_years_list = [str(x) for x in list(range(1,num_years+1,1))] # list of all years
 all_hours_list = [str(x) for x in list(range(1,8761,1))] # list of all hours
 months_list = ['Jan', 'Feb', 'March', 'April', 'May', 'June', 'July', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'] # timestamps
 map_months_days = pd.DataFrame({'month': months_list,
@@ -106,6 +138,10 @@ scenarios_list =[
                 "20250310_no_sdes_High_RECT_Static_ORDC_RA_Cap_wo_md_storff_High_RPS_20260709_1632",
                 # "20260712_curved_ORDC_High_RPS_20260712_1604",
                 ]
+if cli.runs is not None:
+    all_scenarios_list = list(cli.runs)
+    scenarios_list = list(cli.runs)
+
 
 # list of all model results
 all_results_list = ['gen_output_by_type_year','neue','lole','total_cap_by_year','investment_cap_by_year','retire_cap_by_year','derated_cap_by_year','Total_Cost',
@@ -174,7 +210,7 @@ map_name_scenario = pd.DataFrame({'scenario': all_scenarios_list,
                                             'No ORDC',
                                             'ORDC',
                                             # 'Curved ORDC'
-                                    ]})
+                                    ] if cli.runs is None else list(cli.labels or cli.runs)})
 
 map_name_tech = pd.DataFrame({'tech': all_techs_list,
                               'csv': all_techs_csv_list, 
@@ -224,7 +260,7 @@ map_name_market = pd.DataFrame({'market': markets_list,
 
 # number of years modeled in each scenario
 years_by_scenario = pd.DataFrame({'scenario': all_scenarios_list,
-                                  'scale':[19] * len(all_scenarios_list)})
+                                  'scale':[19 if cli.num_years is None else num_years] * len(all_scenarios_list)})   # --num-years sets it
 
 # ---------------------------------
 # ---------- Universal ------------

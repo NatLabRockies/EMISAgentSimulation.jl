@@ -1,4 +1,16 @@
-# EMISPlotting
+# EMIS plotting
+
+Ported from `GS_EMIS_packages_AAYAD/EMISPlotting` (Dec 2026). Reads the CSV output of `../postprocessing` (no Excel)
+and saves figures as PNG and/or PDF.
+
+```
+python viz.py    --results-dir OUT --runs RUN [RUN ...] --labels LABEL [LABEL ...] --num-years N \
+                 --plot-dir OUT/plots --formats png,pdf --dpi 300
+python ra_viz.py (same flags)
+```
+Without flags the settings in `viz_config.py` are used as before. `--num-years` also sets the divisor of the average
+annual system cost (19 without the flag). Python on Kestrel: `/nopt/nlr/apps/kestrel-cpu/anaconda3/2025.12-2/bin/python`.
+Tests: `../test/postprocessing_plotting/`.
 
 ## Files Description
 

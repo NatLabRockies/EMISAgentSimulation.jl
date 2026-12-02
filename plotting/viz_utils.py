@@ -13,6 +13,90 @@ from viz_config import *
 # frames (gather_and_melt_scenario_excel); not worth restructuring for
 warnings.filterwarnings('ignore', category=pd.errors.PerformanceWarning)
 
+# ---------------------------------
+# -- CSV workbooks (no Excel) -----
+# ---------------------------------
+# Post-processing (postprocessing/src/utils/csv_workbook.jl) writes each former "<name>.xlsx" workbook as
+# "<name>.csv" (only the default sheet) or as a folder "<name>/" with one "<sheet>.csv" per sheet and
+# "_sheet_order.csv". read_workbook takes the old ".xlsx" path and returns what pd.read_excel returned for it.
+import csv, re, datetime
+from pandas.io.parsers import TextParser
+from pandas.errors import EmptyDataError
+
+_ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?$")
+
+def _workbook_base(path):
+    return path[:-5] if path.lower().endswith(".xlsx") else path
+
+def workbook_exists(path):
+    """os.path.exists for a former .xlsx path: True if its CSV file or folder exists."""
+    base = _workbook_base(path)
+    return os.path.isdir(base) or os.path.isfile(base + ".csv")
+
+def _workbook_cell(text):
+    """A cell as pandas' openpyxl reader returns it: '' if empty, int for integral numbers, float, bool,
+    datetime for ISO dates, else the string (NaN/Inf were stored as strings by XLSX.jl)."""
+    if text == "":
+        return ""
+    if text in ("true", "false"):
+        return text == "true"
+    if text.lower().lstrip("+-") not in ("nan", "inf", "infinity"):
+        try:
+            f = float(text)
+            i = int(f)
+            return i if i == f else f
+        except ValueError:
+            pass
+    if _ISO_DATE.match(text):
+        return datetime.datetime.fromisoformat(text)
+    return text
+
+def _read_workbook_sheet(csv_path, header, index_col):
+    with open(csv_path, newline="") as fh:
+        rows = list(csv.reader(fh))
+    data, last = [], -1
+    for r, row in enumerate(rows):
+        row = [_workbook_cell(v) for v in row]
+        while row and row[-1] == "":
+            row.pop()
+        if row:
+            last = r
+        data.append(row)
+    data = data[: last + 1]
+    if not data:
+        return pd.DataFrame()
+    width = max(len(row) for row in data)
+    data = [row + [""] * (width - len(row)) for row in data]
+    try:
+        return TextParser(data, header=header, index_col=index_col, skip_blank_lines=False).read()
+    except EmptyDataError:
+        return pd.DataFrame()
+
+def read_workbook(path, sheet_name=0, header=0, index_col=None):
+    """Drop-in for read_workbook(path, sheet_name=..., header=..., index_col=...) on the CSV workbook layout."""
+    base = _workbook_base(path)
+    if os.path.isdir(base):
+        with open(os.path.join(base, "_sheet_order.csv"), newline="") as fh:
+            names = [row[0] for row in list(csv.reader(fh))[1:]]
+    elif os.path.isfile(base + ".csv"):
+        names = ["Sheet1"]
+    else:
+        raise FileNotFoundError(f"No CSV workbook for {path} ({base}.csv or {base}/)")
+    def sheet_path(name):
+        return os.path.join(base, name + ".csv") if os.path.isdir(base) else base + ".csv"
+    if sheet_name is None:
+        return {n: _read_workbook_sheet(sheet_path(n), header, index_col) for n in names}
+    name = names[sheet_name] if isinstance(sheet_name, int) else sheet_name
+    if name not in names:
+        raise ValueError(f"Worksheet named '{name}' not found in {base}")
+    return _read_workbook_sheet(sheet_path(name), header, index_col)
+
+def save_figure(path, **kwargs):
+    """plt.savefig in every format of --formats (fig_formats) at --dpi (fig_dpi); the extension in path is replaced."""
+    root = os.path.splitext(path)[0]
+    for fmt in fig_formats:
+        plt.savefig(root + "." + fmt, dpi=fig_dpi, **kwargs)
+
 def concat_dicts_of_dfs(dict1, dict2):
     """
     Concatenate two dictionaries of dataframes based on specified columns.
@@ -177,9 +261,9 @@ def gather_and_melt_scenario_excel(path, scen, ms, df_t, value_name):
     the enumerated 'Year' column with df_t, and melt to long form. Returns None if the
     file doesn't exist.
     """
-    if not os.path.exists(path):
+    if not workbook_exists(path):
         return None
-    dfin = pd.read_excel(path, sheet_name=None, header=None, index_col=None)
+    dfin = read_workbook(path, sheet_name=None, header=None, index_col=None)
     if 'Sheet1' in dfin: del dfin['Sheet1']
     for key in dfin.keys():
         dfin[key] = dfin[key].assign(Case=scen, market_stage=ms)  # add 'Case' and 'market_stage' columns
@@ -206,7 +290,7 @@ def resolve_result_path(scen_dir, result, ext='.xlsx', first_stage=None):
         res_dir = get_filename_for_npv_first_stage_results(scen_dir, result, first_stage)
     else:
         res_dir = os.path.join(scen_dir, result + ext)
-    return res_dir if os.path.exists(res_dir) else None
+    return res_dir if workbook_exists(res_dir) else None
 
 
 def get_category_sheet(dfin: dict):
@@ -274,7 +358,7 @@ def save_twin_axis_plot(ax1_series, ax2_series, ax1_ylabel, ax2_ylabel, xlabel,
         plt.subplots_adjust(bottom=0.20)
 
     ensure_dir(os.path.dirname(save_path))
-    plt.savefig(save_path)
+    save_figure(save_path)
     plt.close(fig)
 
 
@@ -335,7 +419,7 @@ def save_stacked_bar_by_tech(df, index_col, value_col, colors, sorted_techs, sor
     plt.subplots_adjust(bottom=subplots_bottom)
 
     ensure_dir(os.path.dirname(save_path))
-    plt.savefig(save_path)
+    save_figure(save_path)
     plt.close()
 
 
@@ -370,7 +454,7 @@ def save_horizontal_stacked_bar_by_tech(df, sorted_techs, colors, ylabel, suptit
     plt.tight_layout()
 
     ensure_dir(os.path.dirname(save_path))
-    plt.savefig(save_path, bbox_inches="tight")
+    save_figure(save_path, bbox_inches="tight")
     plt.close()
 
 
@@ -402,7 +486,7 @@ def write_gen_output_by_type_year(scen_dir, ms):
     gen_output_by_type_year = pd.DataFrame()
     
     # loop over all technologies
-    df_all_gen_by_hour = pd.read_excel(os.path.join(scen_dir, 'gen_output_by_type_hour_' + ms + '.xlsx'), sheet_name=None, header=None, index_col=None)
+    df_all_gen_by_hour = read_workbook(os.path.join(scen_dir, 'gen_output_by_type_hour_' + ms + '.xlsx'), sheet_name=None, header=None, index_col=None)
     if 'Sheet1' in df_all_gen_by_hour: del df_all_gen_by_hour['Sheet1']
     for key in df_all_gen_by_hour.keys():
         # sum all columns in each row
@@ -427,7 +511,7 @@ def plot_capacity_price_by_year(scen_dir, scenario):
     """
 
     # read the capacity market prices by year
-    cap_price_by_year = pd.read_excel(os.path.join(scen_dir, 'capacity_price.xlsx'), sheet_name="capacity_price", header=None, index_col=None)
+    cap_price_by_year = read_workbook(os.path.join(scen_dir, 'capacity_price.xlsx'), sheet_name="capacity_price", header=None, index_col=None)
     cap_price_by_year.columns = ['Year', 'Price']  # rename columns
     cap_price_by_year['Year'] = cap_price_by_year['Year'].astype(int)  # convert 'Year' column to integer type
     cap_price_by_year['Price'] = cap_price_by_year['Price'].astype(float)  # convert 'Price' column to float type
@@ -439,7 +523,7 @@ def plot_capacity_price_by_year(scen_dir, scenario):
     plt.xlabel('Year')
     plt.ylabel('Price ($/MW)')
     plt.tight_layout()
-    plt.savefig(os.path.join(plot_dir, f"capacity_price_by_year_{scenario}.png"), bbox_inches='tight')  # save the plot as a PNG file
+    save_figure(os.path.join(plot_dir, f"capacity_price_by_year_{scenario}.png"), bbox_inches='tight')  # save the plot as a PNG file
     plt.close()
 
 
@@ -995,7 +1079,7 @@ def plot_zonal_price_and_generation():
             plot_dir_year = os.path.join(plot_dir,str(GSw_year))
             if not os.path.exists(plot_dir_year):
                 os.makedirs(plot_dir_year)
-            plt.savefig(os.path.join(plot_dir_year,"price_duration_nat_"+ ms +str(GSw_year)+".jpg"))
+            save_figure(os.path.join(plot_dir_year,"price_duration_nat_"+ ms +str(GSw_year)+".jpg"))
             plt.close()
 
             # save dataframe
@@ -1041,7 +1125,7 @@ def plot_npv_by_tech(first_stage: bool):
             if res_dir is None:
                 continue
 
-            dfin=pd.read_excel(res_dir, sheet_name=None)
+            dfin=read_workbook(res_dir, sheet_name=None)
             if 'Description' in dfin: del dfin['Description']
 
             # if this reads in the costs, then assign negative values
@@ -1159,7 +1243,7 @@ def plot_npv_by_tech(first_stage: bool):
             plt.plot(x, y, 'ko')
 
         # save
-        plt.savefig(os.path.join(plot_dir,out+filename_infix+tech+".jpg"), bbox_inches='tight')
+        save_figure(os.path.join(plot_dir,out+filename_infix+tech+".jpg"), bbox_inches='tight')
         plt.close()
 
 
@@ -1194,7 +1278,7 @@ def plot_npv_by_tech(first_stage: bool):
     plt.subplots_adjust(bottom=0.15, right=0.55)         # leave space at the bottom of the plot for the legend
 
     # save
-    plt.savefig(os.path.join(plot_dir,out+filename_infix+'grouped'+".jpg"))
+    save_figure(os.path.join(plot_dir,out+filename_infix+'grouped'+".jpg"))
     plt.close()
 
      # Plot Stacked Cumulative Cashflows
@@ -1267,7 +1351,7 @@ def plot_npv_by_tech(first_stage: bool):
         plt.plot(x, y, 'ko')
 
     # save
-    plt.savefig(os.path.join(plot_dir,"npv_cumulative.jpg"), bbox_inches='tight')
+    save_figure(os.path.join(plot_dir,"npv_cumulative.jpg"), bbox_inches='tight')
     plt.close()
 
 
@@ -1309,7 +1393,7 @@ def plot_npv_by_investor(first_stage: bool):
             if res_dir is None:
                 continue
 
-            dfin=pd.read_excel(res_dir, sheet_name=None)
+            dfin=read_workbook(res_dir, sheet_name=None)
             if 'Description' in dfin: del dfin['Description']
 
             # if this reads in the costs, then assign negative values
@@ -1393,7 +1477,7 @@ def plot_npv_by_investor(first_stage: bool):
             plt.plot(x, y, 'ko')
 
         # save
-        plt.savefig(os.path.join(plot_dir,out+filename_infix+inv+".jpg"))
+        save_figure(os.path.join(plot_dir,out+filename_infix+inv+".jpg"))
         plt.close()
 
         # create aggregate dataframe
@@ -1433,7 +1517,7 @@ def plot_npv_by_investor(first_stage: bool):
     plt.subplots_adjust(bottom=0.20, right=0.55)         # leave space at the bottom of the plot for the legend
 
     # save
-    plt.savefig(os.path.join(plot_dir,out+filename_infix+'grouped'+".jpg"))
+    save_figure(os.path.join(plot_dir,out+filename_infix+'grouped'+".jpg"))
     plt.close()
 
     ## ----------- plot stacked grouped plot for all investors--------##
@@ -1597,7 +1681,7 @@ def plot_npv_by_investor(first_stage: bool):
     plt.tight_layout()
 
     # save
-    plt.savefig(os.path.join(plot_dir,out+".jpg"), bbox_inches = "tight")
+    save_figure(os.path.join(plot_dir,out+".jpg"), bbox_inches = "tight")
     plt.close(fig)
 
 
@@ -1632,7 +1716,7 @@ def plot_npv_by_product(first_stage: bool):
                 res_dir = resolve_result_path(scen_dir, result, first_stage=fs)
                 if res_dir is None:
                     continue
-                dfin=pd.read_excel(res_dir, sheet_name=None, header=None, index_col=None)
+                dfin=read_workbook(res_dir, sheet_name=None, header=None, index_col=None)
                 dfin = get_category_sheet(dfin)
                 dfin.columns = dfin.iloc[0]
                 dfin = dfin[1:]
@@ -1641,7 +1725,7 @@ def plot_npv_by_product(first_stage: bool):
                 if res_dir is None:
                     print("File not found:", os.path.join(scen_dir, result+".xlsx"))
                     continue
-                dfin=pd.read_excel(res_dir, sheet_name=None, header=None, index_col=None)
+                dfin=read_workbook(res_dir, sheet_name=None, header=None, index_col=None)
                 dfin = get_category_sheet(dfin)
                 dfin.columns = dfin.iloc[0]
                 dfin = dfin[1:]
@@ -1694,7 +1778,7 @@ def plot_npv_by_product(first_stage: bool):
                 fontsize=8)
     plt.tight_layout()
     # save
-    plt.savefig(os.path.join(plot_dir,result+filename_suffix+".jpg"), bbox_inches = "tight")
+    save_figure(os.path.join(plot_dir,result+filename_suffix+".jpg"), bbox_inches = "tight")
     plt.close()
 
 
@@ -1726,7 +1810,7 @@ def plot_annual_cashflows(first_stage: bool):
                     print("\n File not found: \n", os.path.join(scen_dir, result+".xlsx"))
                     continue
 
-            dfin=pd.read_excel(res_dir, sheet_name=None)
+            dfin=read_workbook(res_dir, sheet_name=None)
             if 'Description' in dfin: del dfin['Description']
             dfin = get_category_sheet(dfin)
 
@@ -1809,7 +1893,7 @@ def plot_annual_cashflows(first_stage: bool):
             )
 
             # save
-            plt.savefig(os.path.join(plot_dir,out+"_"+scenario+".jpg"))
+            save_figure(os.path.join(plot_dir,out+"_"+scenario+".jpg"))
             plt.close()
 
     if first_stage:
@@ -1860,7 +1944,7 @@ def plot_annual_cashflows(first_stage: bool):
         plt.plot(x, y, 'ko')
 
     # save
-    plt.savefig(os.path.join(plot_dir,"npv_cumulative.jpg"), bbox_inches='tight')
+    save_figure(os.path.join(plot_dir,"npv_cumulative.jpg"), bbox_inches='tight')
     plt.close()
 
 
@@ -1883,7 +1967,7 @@ def plot_annual_cashflows_by_tech(first_stage: bool):
             res_dir = resolve_result_path(scen_dir, result, first_stage=fs)
             if res_dir is None:
                 continue
-            dfin=pd.read_excel(res_dir, sheet_name=None)
+            dfin=read_workbook(res_dir, sheet_name=None)
 
              # collect data for all technologies in a single dataframe
             df_all=pd.DataFrame()
@@ -1989,7 +2073,7 @@ def plot_annual_cashflows_by_tech(first_stage: bool):
                 # save
                 save_dir = os.path.join(plot_dir, "AnnualCashflowsbyTech", scenario_name)
                 os.makedirs(save_dir, exist_ok=True)
-                plt.savefig(os.path.join(save_dir,out+"_"+tech+".jpg"))
+                save_figure(os.path.join(save_dir,out+"_"+tech+".jpg"))
                 plt.close()
 
 
@@ -2016,12 +2100,12 @@ def plot_system_cost(first_stage: bool):
                 res_dir = resolve_result_path(scen_dir, result, first_stage=fs)
                 print(f"Checking {os.path.join(scen_dir, f'{result}_{fs}.xlsx')}")
                 if res_dir is not None:
-                    dfin=pd.read_excel(res_dir, sheet_name=None, header=None, index_col=None)
+                    dfin=read_workbook(res_dir, sheet_name=None, header=None, index_col=None)
                     dfin = dfin['Total_Cost']
                     dfin.columns = dfin.iloc[0] # rename columns
                     dfin = dfin[1:]             # drop columns line from the dataframe
                     res_master_dir = os.path.join(scen_dir,f"{result}.xlsx")
-                    df_master = pd.read_excel(res_master_dir, sheet_name=None, header=None, index_col=None)
+                    df_master = read_workbook(res_master_dir, sheet_name=None, header=None, index_col=None)
                     df_master = df_master['Total_Cost']
                     df_master.columns = df_master.iloc[0]
                     df_master = df_master[1:]             # drop columns line from the dataframe
@@ -2032,7 +2116,7 @@ def plot_system_cost(first_stage: bool):
             else:
                 res_dir = resolve_result_path(scen_dir, result)
                 if res_dir is not None:
-                    dfin=pd.read_excel(res_dir, sheet_name=None, header=None, index_col=None)
+                    dfin=read_workbook(res_dir, sheet_name=None, header=None, index_col=None)
                     dfin = dfin['Total_Cost']
                     dfin.columns = dfin.iloc[0] # rename columns
                     dfin = dfin[1:]             # drop columns line from the dataframe
@@ -2085,7 +2169,7 @@ def plot_system_cost(first_stage: bool):
 
         plt.tight_layout()
         # save
-        plt.savefig(os.path.join(plot_dir,result+".jpg"), bbox_inches='tight')
+        save_figure(os.path.join(plot_dir,result+".jpg"), bbox_inches='tight')
         plt.close()
 
 
@@ -2283,7 +2367,7 @@ def plot_capacity():
                             
                 # save
                 plt.tight_layout()
-                plt.savefig(os.path.join(plot_dir,result+"_stacked_difference"+case+".jpg"), bbox_inches="tight")
+                save_figure(os.path.join(plot_dir,result+"_stacked_difference"+case+".jpg"), bbox_inches="tight")
                 plt.close(fig)
 
             if GSw_year > 1:
@@ -2356,7 +2440,7 @@ def plot_capacity():
                             
                 # save
                 plt.tight_layout()
-                plt.savefig(os.path.join(plot_dir,result+"_"+str(GSw_year)+"_stacked_difference"+".jpg"), bbox_inches="tight")
+                save_figure(os.path.join(plot_dir,result+"_"+str(GSw_year)+"_stacked_difference"+".jpg"), bbox_inches="tight")
                 plt.close(fig)
 
 
@@ -2503,5 +2587,5 @@ def plot_resource_adequacy():
         plt.tight_layout()
 
         # save
-        plt.savefig(os.path.join(plot_dir,result+".jpg"), bbox_inches="tight")
+        save_figure(os.path.join(plot_dir,result+".jpg"), bbox_inches="tight")
         plt.close()
