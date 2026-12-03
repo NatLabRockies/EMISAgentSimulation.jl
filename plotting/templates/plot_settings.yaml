@@ -1,0 +1,22 @@
+# EMIS plotting settings. Template: EMISAgentSimulation.jl/plotting/templates/. Copy it with plot_cases.csv and
+# run_plotting.sh into your analysis folder, edit, then `sbatch run_plotting.sh` there (or submit it with torc,
+# postprocessing/templates/submit_workflow.py). The runs must be post-processed already (results_dir/<run>/).
+# `submit_workflow.py all` uses only plot_dir, formats and dpi from here: it plots the runs of pp_cases.csv.
+# Relative paths are relative to this file. Flags given to run_plotting.sh override these values (--runs overrides
+# the cases file). Omitted keys take the defaults in EMISAgentSimulation.jl/plotting/src/config.jl.
+
+# post-processing output folder (its output_dir): one subfolder per run (the 'run' column of plot_cases.csv)
+results_dir: /projects/gmlcmarkets/Phase2_EMIS_Analysis/GS_AAYAD/Output_processing/<post-processing output folder>
+
+# runs to plot, with their labels (CSV, see plot_cases.csv)
+cases: plot_cases.csv
+
+# years to plot (1..num_years); also the divisor of "Average Annual System Cost" unless a case sets cost_years
+num_years: 12
+
+# where figures and df_*.csv tables go (default: <results_dir>/plots_20260915)
+plot_dir: plots
+
+# figure formats (png, pdf, svg) and PNG resolution
+formats: [png, pdf]
+dpi: 300

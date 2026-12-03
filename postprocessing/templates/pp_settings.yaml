@@ -1,0 +1,28 @@
+# Post-processing settings, read by submit_workflow.py. Template: EMISAgentSimulation.jl/postprocessing/templates/.
+# Relative paths are relative to this file.
+
+# EMISAgentSimulation.jl checkout whose postprocessing/ and plotting/ the jobs run
+emis_repo: /projects/gmlcmarkets/GS_EMIS_packages_AAYAD/EMISAgentSimulation.jl
+
+# runs to post-process (CSV, see pp_cases.csv)
+cases: pp_cases.csv
+
+# output folder: gets one subfolder per run (plotting reads it: results_dir in plot_settings.yaml)
+output_dir: /projects/gmlcmarkets/Phase2_EMIS_Analysis/GS_AAYAD/Output_processing/<output folder>
+
+# defaults for the runs (a pp_cases.csv column overrides them per run)
+num_years: 12          # years to process (the run must have simulation_data_year_<num_years>.h5)
+num_zones: 8           # 8 = ERCOT, 3 = RTS-GMLC
+# scenario: scenario_1 # load/weather scenario (default scenario_1)
+
+# Slurm resources of the torc jobs (one node per job)
+slurm:
+  account: gmlcmarkets
+  postprocess:
+    partition: standard
+    walltime: "12:00:00"   # one ERCOT run took 0.5-5 h
+    # qos: high            # optional Slurm QOS (submit_workflow.py --qos overrides it for every job)
+  plot:
+    partition: short
+    walltime: "01:00:00"   # one 14-year run: ~4 min
+    # qos: high
