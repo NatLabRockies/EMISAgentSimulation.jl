@@ -1,4 +1,4 @@
-"""Check that a plotting run (plotting/viz.py [+ ra_viz.py]) produced the expected figures and data tables, in the
+"""Check that a plotting run (plotting/viz.jl [+ ra_viz.jl]) produced the expected figures and data tables, in the
 expected formats.
 
     python check_plotting_outputs.py PLOT_DIR --run RUN_NAME --label LABEL --formats png,pdf --dpi 300 [--ra]
@@ -6,8 +6,10 @@ expected formats.
 Checks:
   1. no .jpg/.jpeg anywhere under PLOT_DIR, and at least one figure
   2. every figure exists in every requested format (same base name), PDFs are real PDFs, PNGs carry the requested DPI
-  3. the data tables the plotting writes for the switches enabled in plotting/viz_config.py exist and are non-empty
-  4. the core figures for one run exist (names as built in plotting/viz_utils.py); with --ra also the PRAS heat maps
+  3. the data tables the plotting writes for the switches enabled in plotting/src/config.jl exist in tables/ and are
+     non-empty, and no CSV lies outside tables/
+  4. the core figures for one run exist in their category folders (plotting/src/io.jl fig_path); with --ra also the
+     PRAS heat maps
 Exits 0 when all checks pass. Run with the plotting Python (pandas, Pillow)."""
 import argparse
 import os
@@ -22,13 +24,13 @@ p.add_argument("--run", required=True, help="run folder name (as given to --runs
 p.add_argument("--label", required=True, help="display label of the run (as given to --labels)")
 p.add_argument("--formats", default="png,pdf")
 p.add_argument("--dpi", type=int, default=300)
-p.add_argument("--ra", action="store_true", help="ra_viz.py was run too")
+p.add_argument("--ra", action="store_true", help="ra_viz.jl was run too")
 args = p.parse_args()
 formats = [f.strip().lstrip(".") for f in args.formats.split(",") if f.strip()]
 L = args.label
 failures = []
 
-# data tables written by viz_utils.py for the enabled switches (GSw_prcgen, GSw_npv_*, GSw_sc, GSw_cap, GSw_gen, GSw_ra)
+# data tables written by plotting/ for the enabled switches (GSw_prcgen, GSw_npv_*, GSw_sc, GSw_cap, GSw_gen, GSw_ra)
 TABLES = ["df_all_price.csv", "df_all_gen.csv", "df_all_res.csv", "df_all_genres.csv",
           "df_all_price_nat_dispatch.csv", "df_all_gen_nat_dispatch.csv", "df_all_res_nat_dispatch.csv",
           "df_all_genres_nat_dispatch.csv",
@@ -37,20 +39,21 @@ TABLES = ["df_all_price.csv", "df_all_gen.csv", "df_all_res.csv", "df_all_genres
           "df_cap_derated_cap_by_year.csv", "df_total_gen.csv", "df_ra_neue.csv", "df_ra_lole.csv"]
 
 # core figures for one run (base names relative to PLOT_DIR, without extension)
-FIGURES = ["neue", "lole", "Total_Cost", "npv_cumulative",
-           "realized_revenues_by_product", "realized_revenues_by_product_first_stage",
-           f"annual_cashflows_{args.run}",
-           f"gen_output_by_type_year_stacked_{L}", "1/gen_output_by_type_year_1"]
+FIGURES = ["resource_adequacy/neue", "resource_adequacy/lole", "system_cost/Total_Cost", "npv/npv_cumulative",
+           "npv/realized_revenues_by_product", "npv/realized_revenues_by_product_first_stage",
+           f"cashflows/annual_cashflows_{args.run}", "price_generation/price_duration_nat_ed1",
+           f"price_generation/generation_stacked_ed_{L}",
+           f"generation/gen_output_by_type_year_stacked_{L}", "generation/gen_output_by_type_year_1"]
 for result in ["total_cap_by_year", "investment_cap_by_year", "retire_cap_by_year", "derated_cap_by_year"]:
-    FIGURES += [f"{result}_stacked_{L}", f"1/{result}_1"]
+    FIGURES += [f"capacity/{result}_stacked_{L}", f"capacity/{result}_1"]
 
 # Known pre-existing bugs (same in the original EMISPlotting): reported as KNOWN, not counted as failures.
 # BUG (fix after the port, see PROGRESS.md Findings 4): plot_capacity reads <result>_<tech>.csv per technology, but
 # post-processing writes investments only as the combined investment_cap_by_year.csv -> empty table, no figures.
 KNOWN = {
     "data table df_cap_investment_cap_by_year.csv is empty",
-    f"figure investment_cap_by_year_stacked_{L} missing",
-    "figure 1/investment_cap_by_year_1 missing",
+    f"figure capacity/investment_cap_by_year_stacked_{L} missing",
+    "figure capacity/investment_cap_by_year_1 missing",
 }
 
 if not os.path.isdir(args.plot_dir):
@@ -88,8 +91,12 @@ for base, exts in sorted(figs.items()):
         if dpi is None or abs(dpi[0] - args.dpi) > 1:
             failures.append(f"{base}.png has dpi {dpi}, expected {args.dpi}")
 
+stray = [os.path.relpath(os.path.join(r, f), args.plot_dir) for r, _, fs in os.walk(args.plot_dir) for f in fs
+         if f.endswith(".csv") and os.path.relpath(r, args.plot_dir) != "tables"]
+if stray:
+    failures.append(f"{len(stray)} CSV files outside tables/, e.g. {stray[:3]}")
 for t in TABLES:
-    path = os.path.join(args.plot_dir, t)
+    path = os.path.join(args.plot_dir, "tables", t)
     if not os.path.isfile(path):
         failures.append(f"data table {t} missing")
     elif pd.read_csv(path, nrows=5).empty:
@@ -100,9 +107,9 @@ for f in FIGURES:
         failures.append(f"figure {f} missing")
 
 if args.ra:
-    ra = [b for b in figs if b.startswith(os.path.join("ResourceAdequacy", "PRASResults", L) + os.sep)]
+    ra = [b for b in figs if b.startswith(os.path.join("resource_adequacy", "pras_shortfall", L) + os.sep)]
     if not ra:
-        failures.append(f"no PRAS shortfall heat maps under ResourceAdequacy/PRASResults/{L}")
+        failures.append(f"no PRAS shortfall heat maps under resource_adequacy/pras_shortfall/{L}")
 
 print(f"checked {len(figs)} figures ({', '.join(formats)} at {args.dpi} dpi) and {len(TABLES)} data tables in "
       f"{args.plot_dir}")

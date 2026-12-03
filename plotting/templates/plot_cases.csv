@@ -1,0 +1,5 @@
+# One run per row. run = folder under results_dir (required); label = legend/title name (default: run);
+# plot = true/false (default true; false keeps the run listed but not plotted);
+# cost_years = divisor of the average annual system cost for this run (default: num_years)
+run,label,plot,cost_years
+<run folder name>,<label>,true,
