@@ -10,9 +10,11 @@ Read the `emis-postprocessing` skill first. Then:
    `<output dir>/<run name>` already exists the script skips the run; ask before moving or deleting it.
 3. Category default: the run name (it must be a substring of the run name, or the per-case tables come out empty;
    the script stops if it is not).
-4. Submit from `postprocessing/` (one full node, ~150 GB RAM; runtime 0.5-5 h, so 8 h):
-   `sbatch --nodes=1 --time=08:00:00 run_post_processing.sh --num-years N --num-zones Z --category C --output-dir OUT --run RUN_DIR`
-   (add `--qos=high` only if asked for priority).
-5. When the job ends, read `postprocessing/logs/<jobid>-*.out` (sacct can say COMPLETED when Julia failed), then run
+4. Use the analysis folder `Phase2_EMIS_Analysis/GS_AAYAD/HPC_Analysis_Runs/postprocessing/` (or another folder with
+   copies of `postprocessing/templates/` and `plotting/templates/`): add the run to `pp_cases.csv` (`run_dir`,
+   `num_years`, `category`) and check `pp_settings.yaml` `output_dir`. Run `./submit_workflow.py postprocess --dry-run`,
+   show the user the jobs, then submit without `--dry-run` (or `all` if they also want plots; then update
+   `plot_cases.csv`/`plot_settings.yaml` too).
+5. When the job ends, read `torc_output/<workflow name>/job_stdio/` (Slurm can say COMPLETED when Julia failed), then run
    `python test/postprocessing_plotting/check_postprocessing_outputs.py OUT <run name> --num-years N --num-zones Z --category C`
    with the anaconda Python, and report the result.

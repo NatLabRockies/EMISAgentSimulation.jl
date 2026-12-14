@@ -28,4 +28,10 @@ CONFIG=$(realpath "$CONFIG")
 
 P=$EMIS_REPO/plotting
 julia +1.12 --project="$P" "$P/viz.jl" --config "$CONFIG" "$@" &&
-julia +1.12 --project="$P" "$P/ra_viz.jl" --config "$CONFIG" "$@"
+julia +1.12 --project="$P" "$P/ra_viz.jl" --config "$CONFIG" "$@" || exit 1
+
+# Slide deck (plotting/slides/make_slides.py): SLIDES=<yaml>, else slides.yaml next to the settings file or this script
+HERE=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+for s in "${SLIDES:-}" "$(dirname "$CONFIG")/slides.yaml" "$HERE/slides.yaml"; do
+    if [[ -n $s && -f $s ]]; then python3 "$P/slides/make_slides.py" "$s"; break; fi
+done

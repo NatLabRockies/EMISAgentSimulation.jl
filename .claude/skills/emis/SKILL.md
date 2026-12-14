@@ -128,3 +128,13 @@ existing capacity (`market_project_creator.jl:299`); non-ORDC reserve scaling by
   (EMIS depends on PyPlot). Seen in post-processing job 20160880 and with `julia --project=. -e 'using PyPlot'` in this
   repo. Jobs already running keep working; restarts and new runs fail. The fix is `Pkg.build("PyCall")` with `PYTHON`
   set to a Python that has matplotlib. It rewrites the shared deps.jl for every env. — 2026-12-01
+- **Cases of one project share `<test_system_dir>/constructed_systems/` (and `base_dir/cluster_indices_*`,
+  `rep_periods_*`), built on first use with an `isfile` check and no lock** (`create_rts_sys`,
+  `rts_psy_creator.jl` ~300-435: MD/UC/ED per scenario and year, PRAS in `sim_year_1`). Starting several cases of a
+  fresh project at once makes them build the same files concurrently, and a case can read a file another is still
+  writing. GS_2026 `ercot_20261203` (Dec 4): no_ordc started 22:20, step 22:33 (rebuilt years 6-15 over no_ordc's),
+  curved 22:45 crashed at 22:53 in `PSY.System(ED_filename)` with `HDF5 H5Error: Error copying object /time_series` /
+  `bad object header version number` on `scenario_1/sim_year_10/RT_sys_...h5`, which another job finished writing at
+  22:53:00. The surviving runs were fine and all 249 files opened cleanly afterwards (h5py + json). Once every year is
+  built, later cases only read. **Start one case first and the rest only after its log shows the PRAS system built**
+  (~1 h for 15 years x 3 scenarios), or pre-build. — 2026-12-05

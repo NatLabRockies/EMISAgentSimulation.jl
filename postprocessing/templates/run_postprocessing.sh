@@ -22,4 +22,7 @@ export JULIA_NUM_THREADS=${JULIA_NUM_THREADS:-32}
 
 P=$EMIS_REPO/postprocessing
 echo "post-processing with $P ($(git -C "$EMIS_REPO" log -1 --format='%h %ad' --date=short 2>/dev/null)) on $(hostname): $*"
-julia +1.12 --project="$P" "$P/src/emis_post_processing.jl" "$@"
+# Spread memory over all NUMA nodes: without it Julia's ~150 GB filled single NUMA nodes and the job stalled on
+# page faults (re-reading code from Lustre) for hours (Dec 2026, step/curved ERCOT convex runs)
+NUMA=$(command -v numactl >/dev/null && echo "numactl --interleave=all")
+$NUMA julia +1.12 --project="$P" "$P/src/emis_post_processing.jl" "$@"
