@@ -24,5 +24,5 @@ slurm:
     # qos: high            # optional Slurm QOS (submit_workflow.py --qos overrides it for every job)
   plot:
     partition: short
-    walltime: "01:00:00"   # one 14-year run: ~4 min
+    walltime: "02:00:00"   # ~4 min per run + ~2.5 min per sim year for the ORDC figures (3 ERCOT runs)
     # qos: high

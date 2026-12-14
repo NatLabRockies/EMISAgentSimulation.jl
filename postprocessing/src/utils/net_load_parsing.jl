@@ -1,8 +1,10 @@
-function parse_net_load(work_dir:: String, results_dir:: String, output_dir:: String, scenario:: String, scena_value:: String, num_years:: Int, timeseries_data_dir::String)
+function parse_net_load(work_dir:: String, results_dir:: String, output_dir:: String, scenario:: String, scena_value:: String, num_years:: Int, timeseries_data_dir::String;
+                        preloaded_simulation=nothing)   # the caller's EIS.load_simulation(run, num_years); nothing = load it here
 
     net_load_df = DataFrame("scenario" => [], "year" => [], "month" => [], "day" => [], "period" => [], "wind" => [], "solar" => [], "net_load" => [])
 
-    simulation_data = EIS.load_simulation(joinpath(results_dir, scenario), num_years)
+    simulation_data = isnothing(preloaded_simulation) ?
+        (@timeit TO "load_simulation" EIS.load_simulation(joinpath(results_dir, scenario), num_years)) : preloaded_simulation
     projects_all = EIS.get_decidedprojects(simulation_data)
     zones = unique(EIS.get_zone.(EIS.get_tech.(projects_all)))
 

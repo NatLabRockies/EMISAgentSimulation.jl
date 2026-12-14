@@ -18,6 +18,7 @@ const GSw_cap = 1
 const GSw_gen = 1
 const GSw_ra = 1
 const GSw_cap_price = 0
+const GSw_ordc = 1                    # '1' ORDC comparison figures (src/ordc.jl) of the cases with a run_dir
 
 const GSw_npv_tech_first_stage = 1
 const GSw_npv_inv_first_stage = 1
@@ -207,6 +208,8 @@ Base.@kwdef mutable struct Config
     scenarios_list::Vector{String} = String[]
     scenario_rename::Vector{Pair{String, String}} = Pair{String, String}[]   # map_name_scenario (scenario => rename)
     years_scale::Dict{String, Int} = Dict{String, Int}()                     # years_by_scenario
+    ordc_runs::Vector{Tuple{String, String}} = Tuple{String, String}[]        # (label, run_dir) of plotted cases with a run_dir
+    ordc_years::Vector{Int} = Int[]                                          # sim years of the ORDC figures
 end
 
 const CFG = Ref{Config}()
@@ -223,13 +226,15 @@ EMIS plotting (reads post-processing CSV output). All optional; none = the defau
   --plot-dir DIR      where figures go (default: <results-dir>/plots_20260915)
   --formats F         comma-separated figure formats: png, pdf, svg (default: png,pdf)
   --dpi N             figure resolution (default: 300)
+  --ordc-years Y      sim years of the ORDC figures: all (default: 1..num-years), none, or e.g. 1,5,13 / 1-13
 See plotting/README.md and plotting/templates/ for the YAML and CSV formats."""
 
 # argparse.parse_known_args equivalent: known flags take values (--runs/--labels: one or more, up to the next --flag);
 # anything else is ignored.
 function parse_cli(args::Vector{String})
     opts = Dict{String, Vector{String}}()
-    known = ("--config", "--results-dir", "--runs", "--labels", "--num-years", "--plot-dir", "--formats", "--dpi")
+    known = ("--config", "--results-dir", "--runs", "--labels", "--num-years", "--plot-dir", "--formats", "--dpi",
+             "--ordc-years")
     i = 1
     while i <= length(args)
         a = args[i]
@@ -265,11 +270,12 @@ struct PlotCase
     label::String                     # display name (map_name_scenario)
     plot::Bool                        # false: listed (all_scenarios_list) but not plotted (scenarios_list)
     cost_years::Union{Nothing, Int}   # divisor of the average annual system cost (years_by_scenario); nothing = num_years
+    run_dir::Union{Nothing, String}   # the run's raw results folder (<case>/Results/<run>) for the ORDC figures; nothing = none
 end
 
 const YAML_KEYS = Dict("results_dir" => "--results-dir", "plot_dir" => "--plot-dir", "num_years" => "--num-years",
-                       "formats" => "--formats", "dpi" => "--dpi")
-const CASE_COLUMNS = ["run", "label", "plot", "cost_years"]
+                       "formats" => "--formats", "dpi" => "--dpi", "ordc_years" => "--ordc-years")
+const CASE_COLUMNS = ["run", "label", "plot", "cost_years", "run_dir"]
 
 resolve_path(base, p) = abspath(joinpath(base, expanduser(string(p))))   # relative paths: relative to the YAML file
 
@@ -287,7 +293,7 @@ function load_settings(path::AbstractString)
     for (k, flag) in YAML_KEYS
         v = get(y, k, nothing)
         v === nothing && continue
-        v = k == "formats" ? (v isa AbstractVector ? join(string.(v), ",") : string(v)) :
+        v = k in ("formats", "ordc_years") ? (v isa AbstractVector ? join(string.(v), ",") : string(v)) :
             k in ("results_dir", "plot_dir") ? resolve_path(base, v) : string(v)
         opts[flag] = [v]
     end
@@ -303,7 +309,8 @@ function parse_flag(v, what)
     error("$what: expected true/false, got '$v'")
 end
 
-"""Cases CSV: header row, one run per row. Columns: run (required), label, plot, cost_years (optional).
+"""Cases CSV: header row, one run per row. Columns: run (required), label, plot, cost_years, run_dir (optional;
+a relative run_dir is relative to the CSV).
 Lines starting with # are comments."""
 function load_cases(path::AbstractString)
     isfile(path) || error("cases file not found: $path")
@@ -325,7 +332,9 @@ function load_cases(path::AbstractString)
             cy = tryparse(Int, r["cost_years"])
             cy === nothing && error("$where_: cost_years must be an integer, got '$(r["cost_years"])'")
         end
-        push!(cases, PlotCase(run, label, plot, cy))
+        rd = given(r, "run_dir") ? resolve_path(dirname(abspath(path)), r["run_dir"]) : nothing
+        rd === nothing || isdir(rd) || error("$where_: run_dir not found: $rd")
+        push!(cases, PlotCase(run, label, plot, cy, rd))
     end
     isempty(cases) && error("$path: no cases")
     for (what, v) in (("run", [c.run for c in cases]), ("label", [c.label for c in cases]))
@@ -403,6 +412,11 @@ function init!(args::Vector{String} = String[])
         c.scenario_rename = [s => String(r) for (s, r) in zip(c.all_scenarios_list, renames)]
         c.years_scale = Dict(s => default_scale for s in c.all_scenarios_list)
     end
+    # ORDC figures: plotted cases with a run_dir (cases CSV only), years from --ordc-years
+    if cases !== nothing
+        c.ordc_runs = [(k.label, k.run_dir) for k in cases if k.plot && k.run_dir !== nothing]
+    end
+    c.ordc_years = parse_years(get(opts, "--ordc-years", ["all"])[1], c.num_years)
     # plotting reads only post-processed output: every plotted run needs its folder in results_dir
     missing_runs = [s for s in c.scenarios_list if !isdir(joinpath(c.root_dir, s))]
     isempty(missing_runs) || error("not post-processed (no folder in results_dir $(c.root_dir)): " *
@@ -411,13 +425,35 @@ function init!(args::Vector{String} = String[])
         isdir(joinpath(c.root_dir, s)) || println("Warning: run folder not found (not plotted): $(joinpath(c.root_dir, s))")
     end
     println("Settings: $source\n  results_dir = $(c.root_dir)\n  plot_dir    = $(c.plot_dir)\n  num_years   = $(c.num_years)",
-            "\n  formats     = $(join(c.fig_formats, ",")) at $(c.fig_dpi) dpi\n  runs:")
+            "\n  formats     = $(join(c.fig_formats, ",")) at $(c.fig_dpi) dpi",
+            "\n  ORDC        = ", isempty(c.ordc_runs) ? "no run_dir in the cases CSV" :
+                                 "$(length(c.ordc_runs)) run(s), years $(join(c.ordc_years, ","))", "\n  runs:")
     for s in c.all_scenarios_list
         println("    $s  =>  \"$(scenario_name_in(c, s))\"", s in c.scenarios_list ? "" : "  (not plotted)",
                 "  cost divisor $(c.years_scale[s])")
     end
     CFG[] = c
     return c
+end
+
+"""ordc_years value: all (1..num_years), none, or a list of years and ranges ("1,5,10-13")."""
+function parse_years(v::AbstractString, num_years::Int)
+    v = lowercase(strip(v))
+    v == "all" && return collect(1:num_years)
+    v in ("none", "") && return Int[]
+    ys = Int[]
+    for part in split(v, ",")
+        part = strip(part)
+        if occursin('-', part)
+            a, b = parse.(Int, split(part, '-'))
+            append!(ys, a:b)
+        else
+            push!(ys, parse(Int, part))
+        end
+    end
+    bad = filter(y -> !(1 <= y <= num_years), ys)
+    isempty(bad) || error("ordc_years: $(join(bad, ", ")) outside 1..num_years ($num_years)")
+    return sort(unique(ys))
 end
 
 scenario_name_in(c::Config, scen) = (for (s, r) in c.scenario_rename; s == scen && return r; end; throw(KeyError(scen)))

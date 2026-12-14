@@ -149,6 +149,12 @@ else
 end
 @info "Post-processing $(length(runs)) run(s): $(num_years) years, $(n_zones) zones, $(default_scenario), output $(output_base_dir)"
 
+# Progress line after each stage: elapsed time since the run started, peak and live memory (to the job log)
+function log_stage(stage::AbstractString, t0::Float64)
+    @info "done: $stage" elapsed_min = round((time() - t0) / 60; digits = 1) peak_rss_GB = round(Sys.maxrss() / 2^30; digits = 1) live_heap_GB = round(Base.gc_live_bytes() / 2^30; digits = 1)
+    flush(stderr)
+end
+
 #-------------------------------------------------------------------
 # Begin post processing
 #-------------------------------------------------------------------
@@ -165,25 +171,54 @@ for (i, (scenario_name, scenario_results_dir, case_config_dir)) in enumerate(run
     end
     @info "Processing scenario: $scenario_name"
 
-    Results = prepare_output(default_scenario,
+    reset_timer!(TO)
+    t_run = time()
+    # Load the run's simulation (year 1 and the last year) and its realized market data once; prepare_output,
+    # extra_process and parse_net_load share them (each used to load them itself: 5 simulation loads, 9 market-data loads)
+    run_path = joinpath(scenario_results_dir, scenario_name)
+    sample_sim = @timeit TO "load_simulation" EIS.load_simulation(run_path, 1)
+    sim = @timeit TO "load_simulation" EIS.load_simulation(run_path, num_years)
+    market_data = load_realized_market_data_dict(scenario_results_dir, scenario_name, num_years)
+    log_stage("load simulation and market data", t_run)
+    Results = @timeit TO "prepare_output" prepare_output(default_scenario,
                              scenario_name,
                              work_dir,
                              scenario_results_dir,
                              categoryvector,
                              RESOURCE_TYPES,
                              num_years;
-                            case_data_dir = case_config_dir
+                            case_data_dir = case_config_dir,
+                            preloaded_simulation = sim,
+                            preloaded_sample_simulation = sample_sim,
+                            preloaded_market_data = market_data,
                             )
+    log_stage("prepare_output", t_run)
 
-    write_output(output_dir, categoryvector, RESOURCE_TYPES, Results)
-    extra_process(default_scenario, scenario_results_dir, scenario_name, output_dir, RESOURCE_TYPES, num_years; num_zones = n_zones)
+    @timeit TO "write_output" write_output(output_dir, categoryvector, RESOURCE_TYPES, Results)
+    log_stage("write_output", t_run)
+    @timeit TO "extra_process" extra_process(default_scenario, scenario_results_dir, scenario_name, output_dir, RESOURCE_TYPES, num_years; num_zones = n_zones,
+                                           preloaded_simulation = sim, preloaded_sample_simulation = sample_sim,
+                                           preloaded_market_data = market_data)
+    market_data = nothing   # free the market data (the simulation is still needed by parse_net_load)
+    GC.gc()
+    log_stage("extra_process", t_run)
 
     ##TODO: check lost_load_times is an empty df?
 
-    lost_load_timestamps = DataFrame(CSV.File(joinpath(output_dir, "lost_load_times.csv")))
-    prepare_combined_lost_load_results(lost_load_timestamps, scenario_name, scenario_results_dir, output_dir, num_years)
+    @timeit TO "combined lost load" begin
+        lost_load_timestamps = DataFrame(CSV.File(joinpath(output_dir, "lost_load_times.csv")))
+        prepare_combined_lost_load_results(lost_load_timestamps, scenario_name, scenario_results_dir, output_dir, num_years)
+    end
+    log_stage("combined lost load", t_run)
     timeseries_data_dir = joinpath(scenario_results_dir, scenario_name, "timeseries_data_files")
-    parse_net_load(work_dir, scenario_results_dir, output_dir, scenario_name, default_scenario, num_years, timeseries_data_dir)
+    @timeit TO "parse_net_load" parse_net_load(work_dir, scenario_results_dir, output_dir, scenario_name, default_scenario, num_years, timeseries_data_dir;
+                                             preloaded_simulation = sim)
+    sim = sample_sim = nothing
+    GC.gc()
+    log_stage("parse_net_load", t_run)
 
+    # Timing of this run by stage (nested sections are the @timeit blocks in utils/); printed to the job log only
+    print_timer(stdout, TO; sortby = :firstexec)
+    println()
     println("-----------------------------------------")
 end

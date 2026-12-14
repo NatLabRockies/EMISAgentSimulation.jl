@@ -7,7 +7,7 @@ Checks:
   1. no .jpg/.jpeg anywhere under PLOT_DIR, and at least one figure
   2. every figure exists in every requested format (same base name), PDFs are real PDFs, PNGs carry the requested DPI
   3. the data tables the plotting writes for the switches enabled in plotting/src/config.jl exist in tables/ and are
-     non-empty, and no CSV lies outside tables/
+     non-empty, and no CSV lies outside tables/ (subfolders such as tables/ordc/ allowed)
   4. the core figures for one run exist in their category folders (plotting/src/io.jl fig_path); with --ra also the
      PRAS heat maps
 Exits 0 when all checks pass. Run with the plotting Python (pandas, Pillow)."""
@@ -92,7 +92,7 @@ for base, exts in sorted(figs.items()):
             failures.append(f"{base}.png has dpi {dpi}, expected {args.dpi}")
 
 stray = [os.path.relpath(os.path.join(r, f), args.plot_dir) for r, _, fs in os.walk(args.plot_dir) for f in fs
-         if f.endswith(".csv") and os.path.relpath(r, args.plot_dir) != "tables"]
+         if f.endswith(".csv") and os.path.relpath(r, args.plot_dir).split(os.sep)[0] != "tables"]
 if stray:
     failures.append(f"{len(stray)} CSV files outside tables/, e.g. {stray[:3]}")
 for t in TABLES:

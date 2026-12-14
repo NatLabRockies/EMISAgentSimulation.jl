@@ -8,6 +8,23 @@ Ported from `GS_EMIS_packages_AAYAD/EMISPostProcessing.jl` (Dec 2026). **Outputs
 and is no longer produced. Tests: `../test/postprocessing_plotting/`; usage notes: `.claude/skills/emis-postprocessing`.
 
 
+## Running (from an analysis folder, with torc or sbatch)
+
+`templates/` holds the files to copy into an analysis folder (e.g. `Phase2_EMIS_Analysis/GS_AAYAD/HPC_Analysis_Runs/postprocessing/`),
+together with `../plotting/templates/`:
+
+| File | Purpose |
+|---|---|
+| `pp_settings.yaml` | `emis_repo`, `output_dir` (one subfolder per run), default `num_years`/`num_zones`, optional `scenario`, Slurm partition/walltime of the post-processing and plotting jobs |
+| `pp_cases.csv` | one run per row: `run_dir` (required, `.../Results/<run name>`), optional `label` (name in the plots of `all`), `num_years`, `num_zones`, `category` (default: the run name), `case_data` |
+| `run_postprocessing.sh` | runs `src/emis_post_processing.jl` of `EMIS_REPO` with the flags it gets; `sbatch run_postprocessing.sh --run DIR --num-years N ...` works on its own |
+| `submit_workflow.py` | torc driver: `./submit_workflow.py postprocess` (one job and node per run), `plot` (one plotting job from `plot_settings.yaml`), `all` (plotting waits for every post-processing job and plots the runs of `pp_cases.csv`, `num_years` = their smallest; only `plot_dir`, `formats`, `dpi` come from `plot_settings.yaml`); `--dry-run`, `--skip-existing`, `--name`, `--qos` (else `slurm.<postprocess|plot>.qos`) |
+
+`submit_workflow.py` checks everything before submitting: run folders and `simulation_data_year_<N>.h5` exist, the
+category is part of the run name, no output folder exists yet (post-processing would skip that run; delete it to
+redo, or `--skip-existing`), and for `plot` that every run of `plot_cases.csv` is post-processed already. Workflow files: `torc/workflows/<name>.yaml`; logs:
+`torc_output/<name>/job_stdio/`. One 12-14 year ERCOT run: 0.5-5 h, ~155 GB (one full node).
+
 A Julia package for post-processing EMIS (Electricity Market Investment Simulation) analysis results. This package processes simulation outputs from EMIS agent-based market simulations to generate comprehensive reports, financial analyses, and resource adequacy assessments.
 
 ## Overview
@@ -41,15 +58,9 @@ before. Flags override them:
 | `--scenario NAME` | load/weather scenario | `scenario_1` |
 | `--category NAME` | category label; must be a substring of every `--run` name, otherwise the per-case tables (capacity, costs, revenues, NPV, cashflows) are empty. With `--run` the script stops if no run name contains it | `High_RPS` |
 
-```
-sbatch run_post_processing.sh --num-years 6 --num-zones 3 --output-dir /path/to/out \
-    --run /kfs3/scratch/.../Results/no_ordc_rts_6yr_19834715 --run /kfs3/scratch/.../Results/step_ordc_rts_6yr_19834716
-```
-Submit from this folder (`postprocessing/`; `logs/` and `--project=.` are relative to it). The environment points
-EMISAgentSimulation at this repository (`[sources]` path `..`). The environment (git-ignored Manifest) was
-re-seeded on 2026-11-11 from `EMISAgentSimulation.jl/Manifest.toml` (PowerSimulations 0.37.1, PowerSystems 5.12.3,
-Julia 1.12.7) plus Revise/XLSX/Cbc/Gurobi; the old one still pinned PowerSimulations 0.31 and could no longer load the
-current EMIS code. `run_post_processing.sh` now uses the juliaup Julia (1.12.7) instead of `module load julia` (1.12.6).
+The environment points EMISAgentSimulation at this repository (`[sources]` path `..`). The environment (git-ignored
+Manifest) was re-seeded on 2026-11-11 from `EMISAgentSimulation.jl/Manifest.toml` (PowerSimulations 0.37.1,
+PowerSystems 5.12.3, Julia 1.12.7) plus Revise/XLSX/Cbc/Gurobi.
 
 ## Utility Modules
 
@@ -140,9 +151,4 @@ current EMIS code. `run_post_processing.sh` now uses the juliaup Julia (1.12.7) 
 
 ## Usage
 
-1. Configure paths and scenarios in `emis_post_processing.jl`
-2. Set resource types and analysis years
-3. Run the main script to process all scenarios
-4. Find the CSV outputs in the specified output directories
-
-The package is designed for batch processing of multiple scenarios with consistent output formatting for comparative analysis.
+See "Running" above. Without flags, `emis_post_processing.jl` uses the paths and scenarios set at its top.

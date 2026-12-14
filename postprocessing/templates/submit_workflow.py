@@ -97,7 +97,7 @@ def as_int(v, default, where):
 
 def pp_jobs(settings_file, skip_existing):
     """(jobs, output_dir, settings, cases) for pp_cases.csv; checks every run before anything is submitted.
-    cases = every run of the file (also those left out by --skip-existing): run, label, num_years."""
+    cases = every run of the file (also those left out by --skip-existing): run, label, num_years, run_dir."""
     s = load_yaml(settings_file)
     allowed = {"emis_repo", "cases", "output_dir", "num_years", "num_zones", "scenario", "slurm"}
     unknown = set(s) - allowed
@@ -130,7 +130,7 @@ def pp_jobs(settings_file, skip_existing):
             die(f"{where}: {run} has no simulation_data_year_{ny}.h5 (finished years: {done[-1] if done else 'none'})")
         if category not in run:
             die(f"{where}: category '{category}' is not part of the run name {run} (the per-case tables would be empty)")
-        cases.append({"run": run, "label": r.get("label") or run, "num_years": ny})
+        cases.append({"run": run, "label": r.get("label") or run, "num_years": ny, "run_dir": run_dir})
         if os.path.exists(os.path.join(out_dir, run)):
             if skip_existing:
                 print(f"skip (output exists): {os.path.join(out_dir, run)}")
@@ -159,11 +159,13 @@ def plot_from_pp(settings_file, out_dir, cases, wf_dir, name):
     cases_csv = os.path.join(wf_dir, name + "_plot_cases.csv")
     settings = {"results_dir": out_dir, "cases": cases_csv, "num_years": years, "plot_dir": plot_dir,
                 "formats": s.get("formats", ["png", "pdf"]), "dpi": s.get("dpi", 300)}
+    if s.get("ordc_years") is not None:
+        settings["ordc_years"] = s["ordc_years"]
     os.makedirs(wf_dir, exist_ok=True)
     with open(cases_csv, "w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["run", "label"])
-        w.writerows([c["run"], c["label"]] for c in cases)
+        w.writerow(["run", "label", "run_dir"])          # run_dir: raw run outputs for the ORDC figures
+        w.writerows([c["run"], c["label"], c["run_dir"]] for c in cases)
     path = os.path.join(wf_dir, name + "_plot_settings.yaml")
     with open(path, "w") as fh:
         fh.write(f"# written by submit_workflow.py all from {settings_file} and the post-processing cases\n")
@@ -182,7 +184,7 @@ def plot_check(settings_file, pp_out_dir, pp_runs):
     if pp_out_dir is not None and os.path.realpath(results_dir) != os.path.realpath(pp_out_dir):
         die(f"results_dir in {settings_file} ({results_dir}) is not output_dir of the post-processing ({pp_out_dir})")
     cases_file = resolve(settings_file, s.get("cases", "plot_cases.csv"))
-    rows = read_csv(cases_file, ["run", "label", "plot", "cost_years"], ["run"])
+    rows = read_csv(cases_file, ["run", "label", "plot", "cost_years", "run_dir"], ["run"])
     plotted = [r["run"] for r in rows if as_bool(r.get("plot", ""), f"{cases_file} data row {r['_row']} plot")]
     missing = [r for r in plotted if r not in pp_runs and not os.path.isdir(os.path.join(results_dir, r))]
     if missing:

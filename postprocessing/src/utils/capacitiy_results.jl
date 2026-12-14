@@ -22,14 +22,19 @@ function extra_process(
     output_dir::String,
     types::Vector{String},
     num_years::Number=15;
-    num_zones::Int=8           # zones in the system: 8 for ERCOT (the old hard-coded value), 3 for RTS-GMLC
+    num_zones::Int=8,          # zones in the system: 8 for ERCOT (the old hard-coded value), 3 for RTS-GMLC
+    # Data the caller already loaded for this run (see prepare_output); `nothing` = load it here, as before
+    preloaded_simulation=nothing,
+    preloaded_sample_simulation=nothing,
+    preloaded_market_data=nothing,
 )
 
     num_hour = 8760
     sys_discount_rate = 0.06
     # num_years = 11
     capacity_forward_years = 3
-    sample_simulation_data = EIS.load_simulation(joinpath(results_dir, scenario), 1)
+    sample_simulation_data = isnothing(preloaded_sample_simulation) ?
+        (@timeit TO "load_simulation" EIS.load_simulation(joinpath(results_dir, scenario), 1)) : preloaded_sample_simulation
 
     rt_resolution = sample_simulation_data.case.rt_resolution
 
@@ -42,14 +47,13 @@ function extra_process(
 
     # types = ["ST", "NU_ST", "CC", "CT", "RE_CT", "HY", "WT", "PVe", "BA", "LDES"]
 
-    simulation_data = EIS.load_simulation(joinpath(results_dir, scenario), num_years)
+    simulation_data = isnothing(preloaded_simulation) ?
+        (@timeit TO "load_simulation" EIS.load_simulation(joinpath(results_dir, scenario), num_years)) : preloaded_simulation
+    # each section below takes the realized market data from here: the shared copy, or (standalone) a fresh load
+    market_data() = isnothing(preloaded_market_data) ? load_realized_market_data_dict(results_dir, scenario, num_years) : preloaded_market_data
     projects_all = EIS.get_decidedprojects(simulation_data)
 
-    realized_market_data_dict = Dict{Tuple{Int64,String},Dict{String,Any}}()
-
-    for y in 1:num_years
-        realized_market_data_dict[(y, scenario)] = EIS.load_realized_market_data(joinpath(results_dir, "$scenario", "realized_market_data", "year_$(y).h5"))
-    end
+    realized_market_data_dict = market_data()
     ######## IRM by year ########
 
     LOLE_df = DataFrame()
@@ -104,11 +108,7 @@ function extra_process(
 
     ######## generation by hour ed ########
     gen_output_by_type_year = Dict(scenario => Dict(t => Dict(y => zeros(num_hours) for y in collect(1:num_years)) for t in types))
-    realized_market_data_dict = Dict{Tuple{Int64,String},Dict{String,Any}}()
-
-    for y in 1:num_years
-        realized_market_data_dict[(y, scenario)] = EIS.load_realized_market_data(joinpath(results_dir, "$scenario", "realized_market_data", "year_$(y).h5"))
-    end
+    realized_market_data_dict = market_data()
 
     for project in projects_all
         for t in types
@@ -211,11 +211,7 @@ function extra_process(
     eprice = Dict(scenario => Dict(y => Dict(r => zeros(num_hours) for r in collect(1:num_zones)) for y in collect(1:num_years)))
     eprice = Dict(scenario => Dict(r => Dict(y => zeros(num_hours) for y in collect(1:num_years)) for r in collect(1:num_zones)))
     avg_eprice = Dict(scenario => Dict(y => zeros(num_hours) for y in collect(1:num_years)))
-    realized_market_data_dict = Dict{Tuple{Int64,String},Dict{String,Any}}()
-
-    for y in 1:num_years
-        realized_market_data_dict[(y, scenario)] = EIS.load_realized_market_data(joinpath(results_dir, "$scenario", "realized_market_data", "year_$(y).h5"))
-    end
+    realized_market_data_dict = market_data()
 
     for y in 1:num_years
         realized_market_data = realized_market_data_dict[(y, scenario)]
@@ -252,11 +248,7 @@ function extra_process(
 
     ######## generation by hour uc ########
     gen_output_by_type_year = Dict(scenario => Dict(t => Dict(y => zeros(num_hours) for y in collect(1:num_years)) for t in types))
-    realized_market_data_dict = Dict{Tuple{Int64,String},Dict{String,Any}}()
-
-    for y in 1:num_years
-        realized_market_data_dict[(y, scenario)] = EIS.load_realized_market_data(joinpath(results_dir, "$scenario", "realized_market_data", "year_$(y).h5"))
-    end
+    realized_market_data_dict = market_data()
 
     for project in projects_all
         for t in types
@@ -375,11 +367,7 @@ function extra_process(
     eprice = Dict(scenario => Dict(y => Dict(r => zeros(num_hours) for r in collect(1:num_zones)) for y in collect(1:num_years)))
     eprice = Dict(scenario => Dict(r => Dict(y => zeros(num_hours) for y in collect(1:num_years)) for r in collect(1:num_zones)))
     avg_eprice = Dict(scenario => Dict(y => zeros(num_hours) for y in collect(1:num_years)))
-    realized_market_data_dict = Dict{Tuple{Int64,String},Dict{String,Any}}()
-
-    for y in 1:num_years
-        realized_market_data_dict[(y, scenario)] = EIS.load_realized_market_data(joinpath(results_dir, "$scenario", "realized_market_data", "year_$(y).h5"))
-    end
+    realized_market_data_dict = market_data()
 
     for y in 1:num_years
         realized_market_data = realized_market_data_dict[(y, scenario)]
@@ -415,11 +403,7 @@ function extra_process(
 
     ######## generation by hour md ########
     gen_output_by_type_year = Dict(scenario => Dict(t => Dict(y => zeros(num_hours) for y in collect(1:num_years)) for t in types))
-    realized_market_data_dict = Dict{Tuple{Int64,String},Dict{String,Any}}()
-
-    for y in 1:num_years
-        realized_market_data_dict[(y, scenario)] = EIS.load_realized_market_data(joinpath(results_dir, "$scenario", "realized_market_data", "year_$(y).h5"))
-    end
+    realized_market_data_dict = market_data()
 
     for project in projects_all
         for t in types
@@ -537,11 +521,7 @@ function extra_process(
     ######## price by hour md ########
     eprice = Dict(scenario => Dict(r => Dict(y => zeros(num_hours) for y in collect(1:num_years)) for r in collect(1:num_zones)))
     avg_eprice = Dict(scenario => Dict(y => zeros(num_hours) for y in collect(1:num_years)))
-    realized_market_data_dict = Dict{Tuple{Int64,String},Dict{String,Any}}()
-
-    for y in 1:num_years
-        realized_market_data_dict[(y, scenario)] = EIS.load_realized_market_data(joinpath(results_dir, "$scenario", "realized_market_data", "year_$(y).h5"))
-    end
+    realized_market_data_dict = market_data()
 
     for y in 1:num_years
         realized_market_data = realized_market_data_dict[(y, scenario)]
@@ -579,11 +559,7 @@ function extra_process(
     r_list = ["Reg_Down", "Reg_Up", "Primary", "Synchronous"]
     eprice = Dict(scenario => Dict(r => Dict(y => zeros(num_hours) for y in collect(1:num_years)) for r in r_list))
     avg_eprice = Dict(scenario => Dict(y => zeros(num_hours) for y in collect(1:num_years)))
-    realized_market_data_dict = Dict{Tuple{Int64,String},Dict{String,Any}}()
-
-    for y in 1:num_years
-        realized_market_data_dict[(y, scenario)] = EIS.load_realized_market_data(joinpath(results_dir, "$scenario", "realized_market_data", "year_$(y).h5"))
-    end
+    realized_market_data_dict = market_data()
     str_vect = ["ed", "uc", "md"]
     for str in str_vect
         for r in r_list

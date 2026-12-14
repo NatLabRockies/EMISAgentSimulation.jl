@@ -9,6 +9,8 @@ this file covers how to work.
   running tests and jobs on Kestrel.
 - `sienna-psy`: how PowerSystems/PowerSimulations systems are read, modified and used.
 - `sienna-pras`: PRAS conversion and derating.
+- `emis-postprocessing`: post-processing runs into CSV (`postprocessing/`) and plotting them as PNG/PDF (`plotting/`);
+  commands `/emis-postprocess` and `/emis-plot` in `.claude/commands/`.
 
 Read the matching skill before you touch PSY/PSI, PRAS/derating or EMIS data or code.
 

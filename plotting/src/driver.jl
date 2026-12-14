@@ -62,6 +62,7 @@ function run_viz(args::Vector{String} = String[])
         ("Capacity", GSw_cap == 1, plot_capacity),
         ("Generation", GSw_gen == 1, plot_generation),
         ("Resource Adequacy", GSw_ra == 1, plot_resource_adequacy),
+        ("ORDC Comparison", GSw_ordc == 1 && !isempty(c.ordc_runs), plot_ordc),
     ]
     for (name, enabled, f) in stages
         log_stage(name, enabled)

@@ -1,0 +1,102 @@
+# Slide deck of the EMIS plotting output. Template: EMISAgentSimulation.jl/plotting/slides/slides.yaml.
+# Copy it next to plot_settings.yaml, edit, then:  python <repo>/plotting/slides/make_slides.py slides.yaml
+# Relative paths are relative to this file. Figure paths are relative to plot_dir; {label} = run label (with
+# per_run: true), {year} = sim year (with years: [...]; numbers and/or first, mid, last, all).
+# Remove, reorder or add slides and sections freely; a slide whose figure is missing is skipped (strict: true = error).
+
+# plotting output folder (plot_dir of plot_settings.yaml)
+plot_dir: plots
+# where the deck goes
+output: results.pptx
+
+title: EMIS results
+# subtitle: no ORDC vs step ORDC vs curved ORDC          # default: today's date
+
+# run labels for per_run slides: from the plot settings' cases CSV, or list them here (runs: [A, B, C])
+plot_settings: plot_settings.yaml
+
+# PowerPoint template and its layout numbers (title slide, section divider, title + content). Default: the ReEDS
+# template's layouts 0 / 5 / 3; without a template, a blank 16:9 deck.
+template: /projects/atm/aayad/ReEDS/postprocessing/template.pptx
+# layouts: {title: 0, section: 5, content: 3}
+
+strict: false
+
+sections:
+  - title: System cost and investor cash flows
+    slides:
+      - title: Average annual system cost
+        figure: system_cost/Total_Cost.png
+      - title: Cumulative cash flows (all investors)
+        figure: npv/npv_cumulative.png
+      - title: Realized revenues by product
+        figure: npv/realized_revenues_by_product.png
+      - title: Cumulative cash flows by investor
+        figure: npv/npv_by_investor_grouped_stacked.png
+      - title: Annual cash flows
+        glob: cashflows/annual_cashflows_*.png
+
+  - title: Capacity and generation
+    slides:
+      - title: Total capacity by technology (all years)
+        figure: capacity/total_cap_by_year_1.png
+      - title: "Capacity by year: {label}"
+        figure: "capacity/total_cap_by_year_stacked_{label}.png"
+        per_run: true
+      - title: Retired and derated capacity (all years)
+        figures: [capacity/retire_cap_by_year_1.png, capacity/derated_cap_by_year_1.png]
+      - title: Generation by technology (all years)
+        figure: generation/gen_output_by_type_year_1.png
+      - title: "Generation by year: {label}"
+        figure: "generation/gen_output_by_type_year_stacked_{label}.png"
+        per_run: true
+
+  - title: Prices
+    slides:
+      - title: Price duration curves (ED and UC)
+        figures: [price_generation/price_duration_nat_ed1.png, price_generation/price_duration_nat_uc1.png]
+
+  - title: Resource adequacy
+    slides:
+      - title: NEUE and LOLE
+        figures: [resource_adequacy/neue.png, resource_adequacy/lole.png]
+
+  - title: ORDC comparison
+    subtitle: reserve clearing, prices and investment over the horizon
+    slides:
+      - title: Investment and retirement decisions
+        figure: ordc/horizon/h1_investment_retirement_events.png
+      - title: Operating capacity by technology
+        figure: ordc/horizon/h2_operating_capacity_by_tech.png
+      - title: Market outcomes over the horizon
+        figure: ordc/horizon/h3_market_outcomes_by_year.png
+      - title: "Year {year}: reserve clearing on the ORDC curves"
+        figure: "ordc/year_{year}/fig1_clearing_points.png"
+        years: [first, mid, last]
+      - title: "Year {year}: reserves cleared by month"
+        figure: "ordc/year_{year}/fig2_cleared_reserves.png"
+        years: [first, last]
+      - title: "Year {year}: price duration curves"
+        figure: "ordc/year_{year}/fig3_price_duration.png"
+        years: [first, mid, last]
+      - title: "Year {year}: ORDC revenue by technology"
+        figure: "ordc/year_{year}/fig4_ordc_revenue_by_tech.png"
+        years: [first, last]
+      - title: "Year {year}: regulation requirement and shortage"
+        figure: "ordc/year_{year}/fig5_regulation_requirement.png"
+        years: [first]
+      - title: "Year {year}: prices by month"
+        figure: "ordc/year_{year}/fig6_prices_by_month.png"
+        years: [first, last]
+      - title: "Year {year}: energy price spikes"
+        figure: "ordc/year_{year}/fig7_energy_price_spikes.png"
+        years: [first, last]
+      - title: "Year {year}: generation mix"
+        figure: "ordc/year_{year}/fig8_generation_mix.png"
+        years: [last]
+      - title: "Year {year}: investor revenue by product"
+        figure: "ordc/year_{year}/fig9_revenue_by_product.png"
+        years: [first, last]
+      - title: "Year {year}: investors' expected capacity price"
+        figure: "ordc/year_{year}/fig10_investor_capacity_outlook.png"
+        years: [last]

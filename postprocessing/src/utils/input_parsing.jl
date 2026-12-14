@@ -747,16 +747,36 @@ function calculate_uplift(
     return (cost_revenue_uplift_dict, cost_revenue_uplift_by_investor, hourly_revenue_breakdown_dict, cost_revenue_uplift_first_stage_dict, cost_revenue_uplift_first_stage_by_investor, hourly_cashflows_df)
 end
 
+"""
+    load_realized_market_data_dict(results_dir, scenario, num_years)
+
+Realized market data of years 1..num_years of one run, keyed by `(year, scenario)` and inserted in year order (the
+order `calculate_uplift` iterates the keys in, so its row order is unchanged).
+"""
+function load_realized_market_data_dict(results_dir::String, scenario::String, num_years::Integer)
+    d = Dict{Tuple{Int64,String},Dict{String,Any}}()
+    for y in 1:num_years
+        d[(y, scenario)] = @timeit TO "load_realized_market_data" EIS.load_realized_market_data(joinpath(results_dir, "$scenario", "realized_market_data", "year_$(y).h5"))
+    end
+    return d
+end
+
 function prepare_output(scena_value::String, scenario::String,
     work_dir::String,
     results_dir::String,
     categoryvector::Vector{String},
     resource_types::Vector{String},
     num_years::Number=15;
-    case_data_dir::Union{Nothing,String}=nothing
+    case_data_dir::Union{Nothing,String}=nothing,
+    # Data the caller already loaded for this run (emis_post_processing.jl loads it once and shares it with
+    # extra_process and parse_net_load). `nothing` = load it here, as before.
+    preloaded_simulation=nothing,          # EIS.load_simulation(run, num_years)
+    preloaded_sample_simulation=nothing,   # EIS.load_simulation(run, 1)
+    preloaded_market_data=nothing,         # load_realized_market_data_dict(results_dir, scenario, num_years)
 )
     @timeit TO "datastructures initialization" begin
-        sample_simulation_data = EIS.load_simulation(joinpath(results_dir, scenario), 1)
+        sample_simulation_data = isnothing(preloaded_sample_simulation) ?
+            (@timeit TO "load_simulation" EIS.load_simulation(joinpath(results_dir, scenario), 1)) : preloaded_sample_simulation
 
         sample_case = EIS.get_case(sample_simulation_data)
         rt_resolution = EIS.get_rt_resolution(sample_case)
@@ -792,7 +812,7 @@ function prepare_output(scena_value::String, scenario::String,
         markets = keys(EIS.get_markets(sample_simulation_data))
 
         realized_revenues_dict = Dict((m, y, c) => 0.0 for m in markets, y in 1:num_years, c in readdir(results_dir))
-        realized_market_data_dict = Dict{Tuple{Int64,String},Dict{String,Any}}()
+        realized_market_data_dict = isnothing(preloaded_market_data) ? Dict{Tuple{Int64,String},Dict{String,Any}}() : preloaded_market_data
 
         existing_new_projects_by_type = Dict(case => Dict(t => 0.0 for t in resource_types) for case in readdir(results_dir))
         gen_output_by_type = Dict(case => Dict(t => 0.0 for t in gen_out_types) for case in readdir(results_dir))
@@ -937,7 +957,8 @@ function prepare_output(scena_value::String, scenario::String,
 
         @info "Start loading data..."
 
-        simulation_data = EIS.load_simulation(joinpath(results_dir, scenario), num_years)
+        simulation_data = isnothing(preloaded_simulation) ?
+            (@timeit TO "load_simulation" EIS.load_simulation(joinpath(results_dir, scenario), num_years)) : preloaded_simulation
         projects_all = EIS.get_decidedprojects(simulation_data)
         zones = unique(EIS.get_zone.(EIS.get_tech.(projects_all)))
 
@@ -1040,7 +1061,9 @@ function prepare_output(scena_value::String, scenario::String,
         for y in 1:num_years
             #----- load realized market data -----
             # scenario = "Sienna_Test_High_RPS"
-            realized_market_data_dict[(y, scenario)] = EIS.load_realized_market_data(joinpath(results_dir, "$scenario", "realized_market_data", "year_$(y).h5"))
+            if !haskey(realized_market_data_dict, (y, scenario))   # preloaded by the caller
+                realized_market_data_dict[(y, scenario)] = @timeit TO "load_realized_market_data" EIS.load_realized_market_data(joinpath(results_dir, "$scenario", "realized_market_data", "year_$(y).h5"))
+            end
 
             #----- load derating data for later use -----
             if isfile(joinpath(results_dir, "$scenario", "derating_data", scena_value, "derating_data_year_$(y).h5"))
@@ -1598,9 +1621,11 @@ function prepare_output(scena_value::String, scenario::String,
         end
 
 
-        #----- set this dictionary back to empty to free up memory-----
-        for y in 1:num_years
-            realized_market_data_dict[(y, scenario)] = Dict("Empty" => nothing)
+        #----- set this dictionary back to empty to free up memory (not when the caller shares it with extra_process) -----
+        if isnothing(preloaded_market_data)
+            for y in 1:num_years
+                realized_market_data_dict[(y, scenario)] = Dict("Empty" => nothing)
+            end
         end
 
         # add the annual costs

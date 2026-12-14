@@ -166,7 +166,7 @@ ensure_dir(path) = (isdir(path) || mkpath(path); path)
 
 # --- output layout: figures in one folder per category, every CSV table in tables/ ---
 const FIGURE_CATEGORIES = ("price_generation", "npv", "cashflows", "system_cost", "capacity", "generation",
-                           "resource_adequacy")
+                           "resource_adequacy", "ordc")
 """Figure path <plot_dir>/<category>/<parts...> (the extension is replaced by each --formats entry)."""
 function fig_path(category::AbstractString, parts::AbstractString...)
     category in FIGURE_CATEGORIES || error("unknown figure category $category")

@@ -357,8 +357,9 @@ function plot_price_duration(df_all_price_nat)
         mf = mpl_figure(; figsize = (10, 5), suptitle = "Price duration curve " * title_year, xlabel = "Hour",
                         ylabel = "Mean Wholesale Price [\$/MWh]", xtick_rotation = 80, tick_fontsize = 8, grid = true)
         elems, _ = pd_lines!(mf, hours, cases, M)
-        # plt.legend(df_plot.columns, ...) passes ['hour', case1, ...]: line k gets label k (shifted by one)
-        labs = names(tbl)[1:length(elems)]
+        # Fixed Dec 2026: the Python passed df_plot.columns (['hour', case1, ...]), so line k got the label of line k-1
+        # (first line "hour", last case unlabeled). Each line now carries its own case name.
+        labs = string.(cases)
         add_legend!(mf, elems, labs; ncol = 2, fontsize = 8)
         save_figure(mf, fig_path("price_generation", "price_duration_nat_" * ms * string(GSw_year) * ".jpg"))
         to_csv(tbl, table_path("price_duration_nat_" * ms * string(GSw_year) * ".csv"))
