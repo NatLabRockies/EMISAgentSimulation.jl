@@ -1051,6 +1051,53 @@ function cem(system::MarketClearingProblem{Z, T},
         "[CEM worker $(Distributed.myid())] $(Dates.format(Dates.now(), "HH:MM:SS")) | $msg",
     )
 
+    # Diagnostics (Dec 2026, benchmark clone only): if EMIS_CEM_DUMP_DIR is set, write each CEM to MPS before solving
+    # (generic names; file named after resultfile + worker pid) so it can be solved offline with other settings.
+    _dump_dir = get(ENV, "EMIS_CEM_DUMP_DIR", "")
+    if !isempty(_dump_dir)
+        mkpath(_dump_dir)
+        _tag = isempty(resultfile) ? "cem" : replace(splitext(basename(resultfile))[1], r"[^A-Za-z0-9_.-]" => "_")
+        _dump_file = joinpath(_dump_dir, "$(_tag)_w$(Distributed.myid())_pid$(getpid()).mps.gz")
+        @info "Writing CEM to $(_dump_file) (resultfile: $(resultfile))"
+        # Same as JuMP.write_to_file(m, _dump_file; generic_names = true), keeping the index map so the generic
+        # names of the price rows and investment columns can be written to <dump>.map.csv (kind,container,key,name).
+        # Mirrors JuMP._copy_to_bridged_model (JuMP 1.32) so the file is the one write_to_file would write.
+        _MOI = JuMP.MOI
+        _inner = _MOI.instantiate(() -> _MOI.FileFormats.Model(; filename = _dump_file, generic_names = true);
+                                  with_bridge_type = Float64)
+        _imap = _MOI.copy_to(_inner, JuMP.backend(m))
+        _lower = _inner.model
+        _cmap = nothing
+        if _lower isa _MOI.Utilities.CachingOptimizer
+            _MOI.Utilities.attach_optimizer(_lower)
+            _cmap = _lower.model_to_optimizer_map
+        end
+        _dest = JuMP.unsafe_backend(_inner)
+        @time _MOI.write_to_file(_dest, _dump_file)
+        _to_dest(i) = (j = _imap[i]; _MOI.Bridges.is_bridged(_inner, j) ? nothing : (_cmap === nothing ? j : _cmap[j]))
+        # the MPS writer names columns C<i> by position in ListOfVariableIndices (MOI create_generic_variable_names)
+        _colpos = Dict(v => i for (i, v) in enumerate(_MOI.get(_dest, _MOI.ListOfVariableIndices())))
+        _key(k) = k isa JuMP.Containers.DenseAxisArrayKey ? join(string.(k.I), "|") :
+                  k isa Tuple ? join(string.(k), "|") : string(k)
+        open(replace(_dump_file, ".mps.gz" => ".map.csv"), "w") do io
+            println(io, "kind,container,key,name")
+            for (kind, syms, attr) in (
+                ("row", (:capacity_market, :energy_market, :reserve_up_market, :reserve_down_market, :ordc_market,
+                         :rps_compliance, :inertia_market), _MOI.ConstraintName()),
+                ("col", (:n, :r, :c, :d_cap), _MOI.VariableName()))
+                for s in syms
+                    haskey(JuMP.object_dictionary(m), s) || continue
+                    A = m[s]
+                    for (k, ref) in zip(keys(A), A)
+                        _d = _to_dest(JuMP.index(ref))
+                        nm = _d === nothing ? "BRIDGED" : kind == "col" ? "C$(_colpos[_d])" : _MOI.get(_dest, attr, _d)
+                        println(io, kind, ",", s, ",\"", _key(k), "\",", nm)
+                    end
+                end
+            end
+        end
+    end
+
     @info "Price Projection:"
     @time JuMP.optimize!(m)
     _s1 = JuMP.termination_status(m)
