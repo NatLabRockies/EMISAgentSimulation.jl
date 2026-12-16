@@ -521,7 +521,6 @@ function cem(system::MarketClearingProblem{Z, T},
     # Helper function to check if project g has a remaining life time
     _past_life(g, p) = p >= remaining_life_time[g] + 1
 
-
     # Populate units dispatchable expression based on remaining build/construction time
     JuMP.@expression(
         m,
@@ -534,12 +533,12 @@ function cem(system::MarketClearingProblem{Z, T},
         m,
         retired[g in projects, p in invperiods],
         _past_life(g, p) ? built[g, p] : 1.0 * r[g, p]
-    )    
+    )
 
     # r[g, p] past life is replaced by built[g, p] everywhere; fix it so it is not a free variable
     for g in projects, p in invperiods
         _past_life(g, p) && JuMP.fix(r[g, p], 0.0; force = true)
-    end    
+    end
 
     JuMP.@expression(m, unitsmustretire[g in projects, p in invperiods], 0 + temp)
     JuMP.@expression(
@@ -776,8 +775,8 @@ function cem(system::MarketClearingProblem{Z, T},
         end
         # Planning Constraints
         for g in projects
-            _past_life(g, p) || JuMP.@constraint(m, unitsmustretire[g, p] - retired[g, p] <= 0)  # Must retire units
-
+            _past_life(g, p) ||
+                JuMP.@constraint(m, unitsmustretire[g, p] - retired[g, p] <= 0)  # Must retire units
 
             # Units should not become dispatchable after being retired
             if p < length(invperiods) && !_past_life(g, p)
@@ -1070,15 +1069,21 @@ function cem(system::MarketClearingProblem{Z, T},
     _dump_dir = get(ENV, "EMIS_CEM_DUMP_DIR", "")
     if !isempty(_dump_dir)
         mkpath(_dump_dir)
-        _tag = isempty(resultfile) ? "cem" : replace(splitext(basename(resultfile))[1], r"[^A-Za-z0-9_.-]" => "_")
-        _dump_file = joinpath(_dump_dir, "$(_tag)_w$(Distributed.myid())_pid$(getpid()).mps.gz")
+        _tag = if isempty(resultfile)
+            "cem"
+        else
+            replace(splitext(basename(resultfile))[1], r"[^A-Za-z0-9_.-]" => "_")
+        end
+        _dump_file =
+            joinpath(_dump_dir, "$(_tag)_w$(Distributed.myid())_pid$(getpid()).mps.gz")
         @info "Writing CEM to $(_dump_file) (resultfile: $(resultfile))"
         # Same as JuMP.write_to_file(m, _dump_file; generic_names = true), keeping the index map so the generic
         # names of the price rows and investment columns can be written to <dump>.map.csv (kind,container,key,name).
         # Mirrors JuMP._copy_to_bridged_model (JuMP 1.32) so the file is the one write_to_file would write.
         _MOI = JuMP.MOI
-        _inner = _MOI.instantiate(() -> _MOI.FileFormats.Model(; filename = _dump_file, generic_names = true);
-                                  with_bridge_type = Float64)
+        _inner = _MOI.instantiate(
+            () -> _MOI.FileFormats.Model(; filename = _dump_file, generic_names = true);
+            with_bridge_type = Float64)
         _imap = _MOI.copy_to(_inner, JuMP.backend(m))
         _lower = _inner.model
         _cmap = nothing
@@ -1088,23 +1093,45 @@ function cem(system::MarketClearingProblem{Z, T},
         end
         _dest = JuMP.unsafe_backend(_inner)
         @time _MOI.write_to_file(_dest, _dump_file)
-        _to_dest(i) = (j = _imap[i]; _MOI.Bridges.is_bridged(_inner, j) ? nothing : (_cmap === nothing ? j : _cmap[j]))
+        _to_dest(i) = (
+            j = _imap[i];
+            if _MOI.Bridges.is_bridged(_inner, j)
+                nothing
+            else
+                (_cmap === nothing ? j : _cmap[j])
+            end
+        )
         # the MPS writer names columns C<i> by position in ListOfVariableIndices (MOI create_generic_variable_names)
-        _colpos = Dict(v => i for (i, v) in enumerate(_MOI.get(_dest, _MOI.ListOfVariableIndices())))
-        _key(k) = k isa JuMP.Containers.DenseAxisArrayKey ? join(string.(k.I), "|") :
-                  k isa Tuple ? join(string.(k), "|") : string(k)
+        _colpos = Dict(
+            v => i for (i, v) in enumerate(_MOI.get(_dest, _MOI.ListOfVariableIndices()))
+        )
+        _key(k) = if k isa JuMP.Containers.DenseAxisArrayKey
+            join(string.(k.I), "|")
+        elseif k isa Tuple
+            join(string.(k), "|")
+        else
+            string(k)
+        end
         open(replace(_dump_file, ".mps.gz" => ".map.csv"), "w") do io
             println(io, "kind,container,key,name")
             for (kind, syms, attr) in (
-                ("row", (:capacity_market, :energy_market, :reserve_up_market, :reserve_down_market, :ordc_market,
-                         :rps_compliance, :inertia_market), _MOI.ConstraintName()),
+                ("row",
+                    (:capacity_market, :energy_market, :reserve_up_market,
+                        :reserve_down_market, :ordc_market,
+                        :rps_compliance, :inertia_market), _MOI.ConstraintName()),
                 ("col", (:n, :r, :c, :d_cap), _MOI.VariableName()))
                 for s in syms
                     haskey(JuMP.object_dictionary(m), s) || continue
                     A = m[s]
                     for (k, ref) in zip(keys(A), A)
                         _d = _to_dest(JuMP.index(ref))
-                        nm = _d === nothing ? "BRIDGED" : kind == "col" ? "C$(_colpos[_d])" : _MOI.get(_dest, attr, _d)
+                        nm = if _d === nothing
+                            "BRIDGED"
+                        elseif kind == "col"
+                            "C$(_colpos[_d])"
+                        else
+                            _MOI.get(_dest, attr, _d)
+                        end
                         println(io, kind, ",", s, ",\"", _key(k), "\",", nm)
                     end
                 end
