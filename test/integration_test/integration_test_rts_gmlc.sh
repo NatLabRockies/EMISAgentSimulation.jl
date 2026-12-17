@@ -14,6 +14,9 @@ set -eo pipefail
 
 # ---- User settings (override by exporting the variable before submitting) -----------------------
 
+# Solver to use for the simulation: HiGHS (default) or Gurobi. Xpress is currently disabled in the run template.
+SOLVER=${SOLVER:-HiGHS}
+
 # Repository root. Default: the directory the job was submitted from, else the directory above this script.
 REPO=${EMIS_REPO:-${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}}
 
@@ -53,7 +56,7 @@ CASE_DIR=$(echo "${setup_log}" | sed -n 's/^CASE_DIR=//p' | tail -1)
 echo "Running ${CASE_DIR}/run_EMIS_template.jl as run ${RUN_NAME} (started $(date))"
 start=$(date +%s)
 # shellcheck disable=SC2086
-julia --project="${REPO}" --threads=auto "${CASE_DIR}/run_EMIS_template.jl" --run_name "${RUN_NAME}" ${RUN_ARGS}
+julia --project="${REPO}" --threads=auto "${CASE_DIR}/run_EMIS_template.jl" --run_name "${RUN_NAME}" --solver "${SOLVER}" ${RUN_ARGS}
 end=$(date +%s)
 echo "Run finished $(date); elapsed $(( (end - start) / 60 )) minutes"
 
