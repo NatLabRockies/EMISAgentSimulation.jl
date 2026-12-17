@@ -1,4 +1,10 @@
 
+# Identify the underlying solver backend (e.g. "HiGHS", "Gurobi", "Xpress") from a JuMP
+# optimizer factory, without this package needing to `using` any solver package directly.
+function _solver_backend_name(solver::JuMP.MOI.OptimizerWithAttributes)
+    return String(nameof(parentmodule(solver.optimizer_constructor)))
+end
+
 function cem(system::MarketClearingProblem{Z, T},
     solver::JuMP.MOI.OptimizerWithAttributes,
     jump_model_dir::String,
@@ -388,7 +394,8 @@ function cem(system::MarketClearingProblem{Z, T},
     opperiod_map = [[find_index(i, time_blocks[p]) for i in ophours] for p in invperiods]
 
     m = JuMP.Model(solver)
-    JuMP.set_optimizer_attribute(m, "PRESOLVE", 1)
+    # Presolve is already configured per-solver by the `solver` factory itself
+    # (see scripts/template/run_EMIS_template.jl); no extra attribute needed here.
 
     # INVESTMENT DECISION VARIABLES
     JuMP.@variable(m, n[g in projects, p in invperiods] >= 0)  # New units built
@@ -1056,12 +1063,21 @@ function cem(system::MarketClearingProblem{Z, T},
     _s1 = JuMP.termination_status(m)
     @info "Initial solve termination status: $(_s1)"
     if Int(_s1) != 1
-        @info "Attempting to resolve with PRESOLVE = 0"
-        JuMP.set_optimizer_attribute(m, "PRESOLVE", 0)
-        JuMP.set_optimizer_attribute(m, "TIMELIMIT", 7200)
+        @info "Attempting to resolve with presolve disabled"
+        JuMP.set_time_limit_sec(m, 7200)
+        backend = _solver_backend_name(solver)
+        if backend == "HiGHS"
+            JuMP.set_optimizer_attribute(m, "presolve", "off")
+        elseif backend == "Gurobi"
+            JuMP.set_optimizer_attribute(m, "Presolve", 0)
+        elseif backend == "Xpress"
+            JuMP.set_optimizer_attribute(m, "PRESOLVE", 0)
+        else
+            @warn "Unrecognized solver backend \"$(backend)\"; skipping presolve-disable retry attribute"
+        end
         @time JuMP.optimize!(m)
         _s2 = JuMP.termination_status(m)
-        @info "Retry-2 (PRESOLVE=0) termination status: $(_s2)"
+        @info "Retry-2 (presolve disabled) termination status: $(_s2)"
     end
 
     objective_value = JuMP.objective_value(m) / OBJ_SCALE
