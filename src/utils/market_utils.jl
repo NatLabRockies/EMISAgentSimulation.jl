@@ -971,7 +971,7 @@ function generate_variable_blocks(
             #xi = hcat(system_load, system_wind, system_solar)
 
             time_block_hours = chronological_clustering(xi, K_interval)
-            sorted_time_blocks = sort(time_block_hours)
+            sorted_time_blocks = OrderedDict(sort(collect(time_block_hours)))
 
             for k in keys(sorted_time_blocks)
                 sorted_time_blocks[k] =
