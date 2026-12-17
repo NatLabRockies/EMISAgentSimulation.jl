@@ -1,0 +1,7 @@
+# One run per row. run_dir = the run's results folder (.../Results/<run name>, required); label = its name in the plots
+# of `submit_workflow.py all` (default: the run name); optional columns override pp_settings.yaml for that run:
+# num_years, num_zones; category = label the per-case tables are written under, it
+# must be part of the run name (default: the run name); case_data = the run's case config folder (default: read
+# from simulation_data_year_1.h5).
+run_dir,label,num_years,num_zones,category,case_data
+<path to .../Results/run name>,<label>,,,,
