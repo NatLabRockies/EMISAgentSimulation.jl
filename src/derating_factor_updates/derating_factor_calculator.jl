@@ -420,10 +420,217 @@ function build_augmented_pras_system(
     )
 end
 
+const MRI_PERFECT_CATEGORY = "MRI_perfect"
+
+"""
+Runs a PRAS ELCC/EFC accreditation for one resource group and returns the capacity
+credit as a fraction of the group's nameplate `capacity` (MW).
+"""
+function pras_group_credit(
+    accreditation,
+    ra_metric,
+    base_system::PRAS.SystemModel,
+    augmented_system::PRAS.SystemModel,
+    capacity::Real,
+    regional_load_shares,
+)
+    cc_result = PRAS.assess(
+        base_system,
+        augmented_system,
+        accreditation{ra_metric}(Int(ceil(capacity)), regional_load_shares),
+        PRAS.SequentialMonteCarlo(;
+            samples = PRAS_N_SAMPLES,
+            seed = PRAS_MONTE_CARLO_SEED,
+        ),
+    )
+    cc_lower, cc_upper = extrema(cc_result)
+    return (cc_lower + cc_upper) / (2 * capacity)
+end
+
+"""
+Runs one PRAS shortfall assessment and returns the system-wide `ra_metric`
+(`PRAS.LOLE` or `PRAS.EUE`) as a PRAS metric holding the estimate and its standard error.
+"""
+function assess_reliability_metric(pras_system::PRAS.SystemModel, ra_metric)
+    shortfall = first(
+        PRAS.assess(
+            pras_system,
+            PRAS.SequentialMonteCarlo(;
+                samples = PRAS_N_SAMPLES,
+                seed = PRAS_MONTE_CARLO_SEED,
+            ),
+            PRAS.Shortfall(),
+        ),
+    )
+    return ra_metric(shortfall)
+end
+
+"""
+Returns a copy of `sys` with perfectly available firm capacity added in each region of
+`area_mw` (region name => MW). Perfect capacity never has a forced outage and is available
+in every timestep. Capacity is rounded to whole MW; regions with no capacity are skipped.
+"""
+function add_perfect_capacity(
+    sys::PRAS.SystemModel{N, L, T, P, E},
+    area_mw::AbstractDict{String, <:Real},
+) where {N, L, T, P, E}
+    region_names = sys.regions.names
+    unknown_regions = setdiff(collect(keys(area_mw)), region_names)
+    isempty(unknown_regions) ||
+        error("Perfect capacity requested in unknown PRAS regions: $(unknown_regions)")
+
+    gens = sys.generators
+    perfect_mw = [round(Int, get(area_mw, region, 0.0)) for region in region_names]
+    n_new = length(gens) + count(>(0), perfect_mw)
+
+    # Fill preallocated matrices region by region: one full copy instead of several.
+    names = String[]
+    categories = String[]
+    capacity = Matrix{Int}(undef, n_new, N)
+    outage = Matrix{Float64}(undef, n_new, N)
+    recovery = Matrix{Float64}(undef, n_new, N)
+    region_idxs = UnitRange{Int}[]
+    row = 0
+
+    for (r, region) in enumerate(region_names)
+        first_idx = row + 1
+        old_idxs = sys.region_gen_idxs[r]
+        if !isempty(old_idxs)
+            new_rows = (row + 1):(row + length(old_idxs))
+            append!(names, view(gens.names, old_idxs))
+            append!(categories, view(gens.categories, old_idxs))
+            capacity[new_rows, :] .= view(gens.capacity, old_idxs, :)
+            outage[new_rows, :] .= view(gens.λ, old_idxs, :)
+            recovery[new_rows, :] .= view(gens.μ, old_idxs, :)
+            row += length(old_idxs)
+        end
+        if perfect_mw[r] > 0
+            row += 1
+            push!(names, "MRI_perfect_$(region)")
+            push!(categories, MRI_PERFECT_CATEGORY)
+            capacity[row, :] .= perfect_mw[r]
+            outage[row, :] .= 0.0
+            recovery[row, :] .= 1.0
+        end
+        push!(region_idxs, first_idx:row)
+    end
+
+    generators = PRAS.Generators{N, L, T, P}(names, categories, capacity, outage, recovery)
+
+    return PRAS.SystemModel(
+        sys.regions,
+        sys.interfaces,
+        generators,
+        region_idxs,
+        sys.storages,
+        sys.region_stor_idxs,
+        sys.generatorstorages,
+        sys.region_genstor_idxs,
+        sys.demandresponses,
+        sys.region_dr_idxs,
+        sys.lines,
+        sys.interface_line_idxs,
+        sys.timestamps,
+        sys.attrs,
+    )
+end
+
+"""
+Sums the nameplate MW of `projects` by PRAS region (the PSY area of each project's bus,
+matched by bus number or name). Projects whose bus cannot be matched to an area are
+spread over all regions in proportion to `regional_load_shares`.
+"""
+function group_area_capacity(
+    sys::PSY.System,
+    projects::AbstractVector{<:Project},
+    regional_load_shares,
+)
+    # One pass over the buses instead of one search per project.
+    bus_area = Dict{String, String}()
+    for bus in PSY.get_components(PSY.Bus, sys)
+        area = PSY.get_area(bus)
+        isnothing(area) && continue
+        area_name = PSY.get_name(area)
+        get!(bus_area, string(PSY.get_number(bus)), area_name)
+        get!(bus_area, PSY.get_name(bus), area_name)
+    end
+
+    area_mw = Dict{String, Float64}()
+    unplaced_mw = 0.0
+    for project in projects
+        area_name = get(bus_area, get_bus(get_tech(project)), nothing)
+        if isnothing(area_name)
+            unplaced_mw += get_maxcap(project)
+        else
+            area_mw[area_name] = get(area_mw, area_name, 0.0) + get_maxcap(project)
+        end
+    end
+    if unplaced_mw > 0
+        @warn "MRI: could not match every project bus to an area; spreading $(unplaced_mw) MW of perfect capacity by regional load share."
+        for (region, share) in regional_load_shares
+            area_mw[region] = get(area_mw, region, 0.0) + unplaced_mw * share
+        end
+    end
+    return area_mw
+end
+
+"""
+MRI capacity credit fraction: the reduction in the reliability metric from adding the
+resource, divided by the reduction from adding perfect capacity of the same nameplate.
+Returns `nothing` when perfect capacity does not reduce the metric (ratio undefined).
+"""
+function mri_capacity_credit(base::Real, with_resource::Real, with_perfect::Real)
+    perfect_reduction = base - with_perfect
+    perfect_reduction > 0 || return nothing
+    return (base - with_resource) / perfect_reduction
+end
+
+"""
+Calculates the MRI capacity credit (fraction of nameplate) for one resource group.
+`base_metric` and `with_metric` are the reliability metric without and with the group;
+the perfect-capacity case adds `area_mw` of perfect capacity to `perfect_base_system`.
+Returns `nothing` if the credit is undefined, so the caller keeps the previous factor.
+"""
+function mri_group_credit(
+    base_metric,
+    with_metric,
+    perfect_base_system::PRAS.SystemModel,
+    area_mw::AbstractDict{String, <:Real},
+    ra_metric,
+    label::String,
+)
+    if sum(values(area_mw)) <= 0
+        @warn "MRI $(label): group has no nameplate capacity; keeping previous derating factor."
+        return nothing
+    end
+    perfect_metric = assess_reliability_metric(
+        add_perfect_capacity(perfect_base_system, area_mw),
+        ra_metric,
+    )
+    base, with_resource, with_perfect =
+        val(base_metric), val(with_metric), val(perfect_metric)
+    fraction = mri_capacity_credit(base, with_resource, with_perfect)
+    if isnothing(fraction)
+        @warn "MRI $(label): perfect capacity does not reduce $(ra_metric) (base=$(base), perfect=$(with_perfect)); keeping previous derating factor."
+        return nothing
+    end
+    noise = sqrt(PRAS.stderror(base_metric)^2 + PRAS.stderror(perfect_metric)^2)
+    if base - with_perfect < 2 * noise
+        @warn "MRI $(label): perfect-capacity reduction ($(base - with_perfect)) is within 2 standard errors ($(noise)); the credit is unreliable."
+    end
+    credit = clamp(fraction, 0.0, 1.0)
+    credit == fraction || @warn "MRI $(label): credit $(fraction) clamped to $(credit)."
+    @info "MRI $(label): $(ra_metric) base=$(base), with resource=$(with_resource), with perfect=$(with_perfect), credit=$(credit)"
+    return credit
+end
+
 """
 Calculates raw (unscaled) capacity credit values for existing and new renewable generation
-and storage using PRAS (ELCC or EFC methodology), then writes them to `derating_dict.csv`.
+and storage using PRAS (ELCC, EFC or MRI methodology), then writes them to `derating_dict.csv`.
 Per-type scalars are applied later in `update_derating_factor!`.
+
+For MRI, the credit of each group is the `ra_metric` (LOLE or EUE) reduction from adding the
+group, relative to the reduction from adding the same nameplate of perfect capacity.
 """
 
 function calculate_derating_factors(
@@ -434,12 +641,13 @@ function calculate_derating_factors(
     ra_metric::String,
     marginal_cc::Bool,
     timeseries_data_dir::String)
+    use_mri = methodology == "MRI"
     if methodology == "ELCC"
         methodology = PRAS.ELCC
     elseif methodology == "EFC"
         methodology = PRAS.EFC
-    else
-        @error "Capacity Accreditation methodology should be either ELCC, EFC or TopNetLoad"
+    elseif !use_mri
+        @error "Capacity Accreditation methodology should be either ELCC, EFC, MRI or TopNetLoad"
     end
 
     if ra_metric == "LOLE"
@@ -512,6 +720,14 @@ function calculate_derating_factors(
     # Compute regional load shares once; reused in all PRAS assess calls below.
     regional_load_shares = collect(get_regional_load_shares(base_pras_system))
 
+    # MRI: the adjusted base system is the shared "full" system, so assess it once.
+    full_system_metric = Ref{Any}(nothing)
+    function full_metric()
+        isnothing(full_system_metric[]) &&
+            (full_system_metric[] = assess_reliability_metric(base_pras_system, ra_metric))
+        return full_system_metric[]
+    end
+
     @info "Calculating derating factors for new projects"
 
     if marginal_cc
@@ -546,18 +762,31 @@ function calculate_derating_factors(
                     )
 
                     # Call PRAS accreditation methodology. Adjust sample size, seed, etc. here.
-                    cc_result = PRAS.assess(
-                        base_pras_system,
-                        augmented_pras_system,
-                        methodology{ra_metric}(Int(ceil(max_cap)), regional_load_shares),
-                        PRAS.SequentialMonteCarlo(;
-                            samples = PRAS_N_SAMPLES,
-                            seed = PRAS_MONTE_CARLO_SEED,
-                        ),
-                    )
-                    cc_lower, cc_upper = extrema(cc_result)
-                    cc_final = (cc_lower + cc_upper) / (2 * max_cap)
-                    derating_factors[!, "new_$(type)_$(zone)"] .= cc_final
+                    cc_final = if use_mri
+                        mri_group_credit(
+                            full_metric(),
+                            assess_reliability_metric(augmented_pras_system, ra_metric),
+                            base_pras_system,
+                            group_area_capacity(
+                                adjusted_base_system,
+                                new_projects,
+                                regional_load_shares,
+                            ),
+                            ra_metric,
+                            "new_$(type)_$(zone)",
+                        )
+                    else
+                        pras_group_credit(
+                            methodology,
+                            ra_metric,
+                            base_pras_system,
+                            augmented_pras_system,
+                            max_cap,
+                            regional_load_shares,
+                        )
+                    end
+                    isnothing(cc_final) ||
+                        (derating_factors[!, "new_$(type)_$(zone)"] .= cc_final)
                 end
             end
         end
@@ -589,19 +818,31 @@ function calculate_derating_factors(
                 pruned_base_pras_system =
                     build_pruned_pras_system(adjusted_base_system, zone_tech_units)
                 #  Call PRAS accreditation methodology. Adjust sample size, seed, etc. here.
-                cc_result = PRAS.assess(
-                    pruned_base_pras_system,
-                    augmented_pras_system,
-                    PRAS.ELCC{ra_metric}(Int(ceil(total_capacity)), regional_load_shares),
-                    PRAS.SequentialMonteCarlo(;
-                        samples = PRAS_N_SAMPLES,
-                        seed = PRAS_MONTE_CARLO_SEED,
-                    ),
-                )
-                cc_lower, cc_upper = extrema(cc_result)
-                cc_final = (cc_lower + cc_upper) / (2 * total_capacity)
-
-                derating_factors[!, "existing_$(type)_$(zone)"] .= cc_final
+                cc_final = if use_mri
+                    mri_group_credit(
+                        assess_reliability_metric(pruned_base_pras_system, ra_metric),
+                        full_metric(),
+                        pruned_base_pras_system,
+                        group_area_capacity(
+                            adjusted_base_system,
+                            zone_tech_units,
+                            regional_load_shares,
+                        ),
+                        ra_metric,
+                        "existing_$(type)_$(zone)",
+                    )
+                else
+                    pras_group_credit(
+                        PRAS.ELCC,
+                        ra_metric,
+                        pruned_base_pras_system,
+                        augmented_pras_system,
+                        total_capacity,
+                        regional_load_shares,
+                    )
+                end
+                isnothing(cc_final) ||
+                    (derating_factors[!, "existing_$(type)_$(zone)"] .= cc_final)
             end
         end
     end
@@ -647,18 +888,31 @@ function calculate_derating_factors(
             build_pruned_pras_system(adjusted_base_system, battery_existing)
 
         # Call PRAS accreditation methodology. Adjust sample size, seed, etc. here.
-        cc_result = PRAS.assess(
-            pruned_base_pras_system,
-            augmented_pras_system,
-            PRAS.ELCC{ra_metric}(Int(ceil(total_capacity)), regional_load_shares),
-            PRAS.SequentialMonteCarlo(;
-                samples = PRAS_N_SAMPLES,
-                seed = PRAS_MONTE_CARLO_SEED,
-            ),
-        )
-        cc_lower, cc_upper = extrema(cc_result)
-        cc_final = (cc_lower + cc_upper) / (2 * total_capacity)
-        derating_factors[!, "existing_STOR_$(stor_duration)"] .= cc_final
+        cc_final = if use_mri
+            mri_group_credit(
+                assess_reliability_metric(pruned_base_pras_system, ra_metric),
+                full_metric(),
+                pruned_base_pras_system,
+                group_area_capacity(
+                    adjusted_base_system,
+                    battery_existing,
+                    regional_load_shares,
+                ),
+                ra_metric,
+                "existing_STOR_$(stor_duration)",
+            )
+        else
+            pras_group_credit(
+                PRAS.ELCC,
+                ra_metric,
+                pruned_base_pras_system,
+                augmented_pras_system,
+                total_capacity,
+                regional_load_shares,
+            )
+        end
+        isnothing(cc_final) ||
+            (derating_factors[!, "existing_STOR_$(stor_duration)"] .= cc_final)
     end
     @info "Finished calculation of derating factors for existing storage durations"
 
@@ -670,8 +924,8 @@ function calculate_derating_factors(
 
     if marginal_cc
         new_project_names = []
-        max_cap = 0.0
         for (stor_duration, battery_options) in option_storage_duration_dict
+            max_cap = 0.0 # per duration: the augmented system only holds this duration's batteries
             new_projects = Project[]
             for project in battery_options
                 new_project = deepcopy(project)
@@ -695,18 +949,32 @@ function calculate_derating_factors(
             )
 
             # Call PRAS accreditation methodology. Adjust sample size, seed, etc. here.
-            cc_result = PRAS.assess(
-                base_pras_system,
-                augmented_pras_system,
-                methodology{ra_metric}(Int(ceil(max_cap)), regional_load_shares),
-                PRAS.SequentialMonteCarlo(;
-                    samples = PRAS_N_SAMPLES,
-                    seed = PRAS_MONTE_CARLO_SEED,
-                ),
-            )
-            cc_lower, cc_upper = extrema(cc_result)
-            cc_final = (cc_lower + cc_upper) / (2 * max_cap)
-            derating_factors[!, "new_STOR_$(stor_duration)"] .= cc_final
+            cc_final = if use_mri
+                # Nameplate is this duration's batteries only, unlike the running max_cap used by ELCC.
+                mri_group_credit(
+                    full_metric(),
+                    assess_reliability_metric(augmented_pras_system, ra_metric),
+                    base_pras_system,
+                    group_area_capacity(
+                        adjusted_base_system,
+                        new_projects,
+                        regional_load_shares,
+                    ),
+                    ra_metric,
+                    "new_STOR_$(stor_duration)",
+                )
+            else
+                pras_group_credit(
+                    methodology,
+                    ra_metric,
+                    base_pras_system,
+                    augmented_pras_system,
+                    max_cap,
+                    regional_load_shares,
+                )
+            end
+            isnothing(cc_final) ||
+                (derating_factors[!, "new_STOR_$(stor_duration)"] .= cc_final)
         end
 
     else
@@ -949,7 +1217,7 @@ end
 """
 Writes raw (unscaled) capacity credit values to `derating_dict.csv` for a single
 scenario and iteration year. Dispatches to `calculate_derating_data` (TopNetLoad)
-or `calculate_derating_factors` (ELCC/EFC). Per-type scalars from `cc_scalar.csv`
+or `calculate_derating_factors` (ELCC/EFC/MRI). Per-type scalars from `cc_scalar.csv`
 are applied separately by the caller via `update_derating_factor!`.
 """
 function update_simulation_derating_data!(

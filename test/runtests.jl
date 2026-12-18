@@ -11,6 +11,7 @@ const SELF_CONTAINED_TESTS = [
     "test_hdf5_serialization.jl",
     "test_read_cc_scalar.jl",
     "test_update_derating_factor.jl",
+    "test_mri_accreditation.jl",
     "test_system_config.jl",
     "test_project_input_validation.jl",
     "test_project_init.jl",

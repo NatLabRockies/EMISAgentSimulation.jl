@@ -19,8 +19,8 @@ ordc_unavailability_method,,,"Methodology for creating generator unavailability 
 reserve_penalty,,,"Penalty price setting for reserves. Options: ""Low"", ""Mid"", ""High"""
 static_capacity_market,,,Whether the capacity market demand curve is static (as opposed to RA-informed). Default: FALSE
 irm_scalar,,,Scalar used for IRM in the capacity market demand curve. Range > 0.0
-accreditation_methodology,,,"Methodology for calculating capacity credits/derating factors. Options: TopNetLoad, ELCC, EFC."
-accreditation_metric,,,"RA metric used for ELCC and EFC accreditation methodology. Options: LOLE or EUE. Set to ""None"" if accreditation methodology is TopNetLoad."
+accreditation_methodology,,,"Methodology for calculating capacity credits/derating factors. Options: TopNetLoad, ELCC, EFC, MRI."
+accreditation_metric,,,"RA metric used for ELCC, EFC and MRI accreditation methodologies. Options: LOLE or EUE. Set to ""None"" if accreditation methodology is TopNetLoad."
 marginal_cc_switch,,,Whether marginal CC is used instead of average CC for new VRE and battery resources
 derating_scale,,,Scalar used for modifying the derating factors of VRE and batteries. Range > 0.0
 mopr,,,Whether VREs are precluded from capacity market participation. Default: FALSE

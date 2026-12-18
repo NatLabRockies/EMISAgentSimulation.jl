@@ -34,8 +34,8 @@
         reserve_penalty: High, Mid or Low penalty prices for reserves
         static_capacity_market: Whether the capacity market demand curve is static or RA-informed
         irm_scalar: Scalar for installed reserve margin to be used for creating the capacity market demand curve.
-        accreditation_methodology: RA metric used for ELCC and EFC accreditation methodology. Options: LOLE or EUE. Set to "Nothing" if accreditation methodology is TopNetLoad.
-        accreditation_metric: Scalar used for modifying the derating factors of VRE and batteries. Range > 0.0
+        accreditation_methodology: Capacity accreditation methodology. Options: TopNetLoad, ELCC, EFC or MRI.
+        accreditation_metric: RA metric used for ELCC, EFC and MRI accreditation. Options: LOLE or EUE. Set to "None" if accreditation methodology is TopNetLoad.
         marginal_cc_switch: Whether marginal CC is used instead of average CC for new VRE and battery resources.
         forecast_type: "Perfect" or "imperfect" forecasts used for price prediction.
         max_carbon_tax_increase: Maximum annual increase in carbon prices due to under-achievement of Clean Energy Targets.
