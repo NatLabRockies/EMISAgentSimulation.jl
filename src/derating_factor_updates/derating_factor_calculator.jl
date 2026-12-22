@@ -423,6 +423,30 @@ end
 const MRI_PERFECT_CATEGORY = "MRI_perfect"
 
 """
+Counts and wall-clock time of the PRAS assessments run during one call to
+`calculate_derating_factors`, split into accreditation (ELCC/EFC) and shortfall (MRI) calls.
+Reset at the start of each call and logged at the end, so ELCC and MRI runs can be compared.
+"""
+mutable struct PRASCallStats
+    accreditation_calls::Int
+    accreditation_seconds::Float64
+    shortfall_calls::Int
+    shortfall_seconds::Float64
+end
+
+PRASCallStats() = PRASCallStats(0, 0.0, 0, 0.0)
+
+const PRAS_CALL_STATS = PRASCallStats()
+
+function reset_pras_call_stats!()
+    PRAS_CALL_STATS.accreditation_calls = 0
+    PRAS_CALL_STATS.accreditation_seconds = 0.0
+    PRAS_CALL_STATS.shortfall_calls = 0
+    PRAS_CALL_STATS.shortfall_seconds = 0.0
+    return
+end
+
+"""
 Runs a PRAS ELCC/EFC accreditation for one resource group and returns the capacity
 credit as a fraction of the group's nameplate `capacity` (MW).
 """
@@ -434,7 +458,7 @@ function pras_group_credit(
     capacity::Real,
     regional_load_shares,
 )
-    cc_result = PRAS.assess(
+    cc_result, elapsed = @timed PRAS.assess(
         base_system,
         augmented_system,
         accreditation{ra_metric}(Int(ceil(capacity)), regional_load_shares),
@@ -443,6 +467,8 @@ function pras_group_credit(
             seed = PRAS_MONTE_CARLO_SEED,
         ),
     )
+    PRAS_CALL_STATS.accreditation_calls += 1
+    PRAS_CALL_STATS.accreditation_seconds += elapsed
     cc_lower, cc_upper = extrema(cc_result)
     return (cc_lower + cc_upper) / (2 * capacity)
 end
@@ -452,16 +478,17 @@ Runs one PRAS shortfall assessment and returns the system-wide `ra_metric`
 (`PRAS.LOLE` or `PRAS.EUE`) as a PRAS metric holding the estimate and its standard error.
 """
 function assess_reliability_metric(pras_system::PRAS.SystemModel, ra_metric)
-    shortfall = first(
-        PRAS.assess(
-            pras_system,
-            PRAS.SequentialMonteCarlo(;
-                samples = PRAS_N_SAMPLES,
-                seed = PRAS_MONTE_CARLO_SEED,
-            ),
-            PRAS.Shortfall(),
+    results, elapsed = @timed PRAS.assess(
+        pras_system,
+        PRAS.SequentialMonteCarlo(;
+            samples = PRAS_N_SAMPLES,
+            seed = PRAS_MONTE_CARLO_SEED,
         ),
+        PRAS.Shortfall(),
     )
+    PRAS_CALL_STATS.shortfall_calls += 1
+    PRAS_CALL_STATS.shortfall_seconds += elapsed
+    shortfall = first(results)
     return ra_metric(shortfall)
 end
 
@@ -641,6 +668,8 @@ function calculate_derating_factors(
     ra_metric::String,
     marginal_cc::Bool,
     timeseries_data_dir::String)
+    derating_start_time = time()
+    reset_pras_call_stats!()
     use_mri = methodology == "MRI"
     if methodology == "ELCC"
         methodology = PRAS.ELCC
@@ -693,6 +722,7 @@ function calculate_derating_factors(
     base_sys = sys_PRAS
 
     # create adjusted base system (by iteratively adding or removing generators) such that it meets the RA targets
+    base_system_start_time = time()
     adjusted_base_system = create_base_system(sys_PRAS,
         active_projects,
         capacity_forward_years,
@@ -706,7 +736,8 @@ function calculate_derating_factors(
         availability_df_rt,
     )
 
-    @info "Created base system for derating factor calculation"
+    create_base_system_seconds = time() - base_system_start_time
+    @info "Created base system for derating factor calculation in $(round(create_base_system_seconds; digits = 2)) s"
 
     # create "Base" PRAS system to be used for calculation of ELCC or EFC.
     base_pras_system = make_pras_system_spi(
@@ -719,6 +750,9 @@ function calculate_derating_factors(
 
     # Compute regional load shares once; reused in all PRAS assess calls below.
     regional_load_shares = collect(get_regional_load_shares(base_pras_system))
+
+    setup_seconds = time() - derating_start_time
+    derating_loop_start_time = time()
 
     # MRI: the adjusted base system is the shared "full" system, so assess it once.
     full_system_metric = Ref{Any}(nothing)
@@ -991,12 +1025,27 @@ function calculate_derating_factors(
 
     @info "Finished calculation of derating factors for new storage durations"
 
+    derating_loop_seconds = time() - derating_loop_start_time
+
     # Overwrite file with new derating factors.
     write_data(
         joinpath(simulation_dir, "markets_data", "derating_data", scenario),
         "derating_dict.csv",
         derating_factors,
     )
+
+    stats = PRAS_CALL_STATS
+    total_seconds = time() - derating_start_time
+    @info "Derating factor timing - scenario: $(scenario), iteration year: $(iteration_year), methodology: $(use_mri ? "MRI" : methodology), RA metric: $(ra_metric): " *
+          "setup (data load, create_base_system, base PRAS system) = $(round(setup_seconds; digits = 2)) s " *
+          "(create_base_system = $(round(create_base_system_seconds; digits = 2)) s), " *
+          "derating factor loop = $(round(derating_loop_seconds; digits = 2)) s " *
+          "(PRAS assess = $(round(stats.accreditation_seconds + stats.shortfall_seconds; digits = 2)) s, " *
+          "remainder is augmented/pruned system construction), " *
+          "total PRAS calls = $(stats.accreditation_calls + stats.shortfall_calls) " *
+          "($(stats.accreditation_calls) ELCC/EFC accreditation in $(round(stats.accreditation_seconds; digits = 2)) s, " *
+          "$(stats.shortfall_calls) shortfall in $(round(stats.shortfall_seconds; digits = 2)) s), " *
+          "total derating factor calculation time = $(round(total_seconds; digits = 2)) s"
 end
 
 """
