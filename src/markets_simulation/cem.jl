@@ -514,16 +514,31 @@ function cem(system::MarketClearingProblem{Z, T},
     JuMP.@variable(m, v_rec[p in invperiods] >= 0) # REC shortfall [MWh]
     JuMP.@variable(m, v_inertia[p in invperiods, t in opperiods] >= 0) # Inertia shortfall [MWh]
 
+    # Units built and finished by period p (moved out of unitsdispatchable so it can be reused)
+    JuMP.@expression(m, built[g in projects, p in invperiods],
+        0 + sum(n[g, i] for i in 1:(p - remaining_buildtime[g])))
+
+    # Helper function to check if project g has a remaining life time
+    _past_life(g, p) = p >= remaining_life_time[g] + 1
+
     # Populate units dispatchable expression based on remaining build/construction time
     JuMP.@expression(
         m,
         unitsdispatchable[g in projects, p in invperiods],
-        0
-        +
-        sum(n[g, i] for i in 1:(p - remaining_buildtime[g]))
-        -
-        r[g, p]
+        _past_life(g, p) ? zero(JuMP.AffExpr) : built[g, p] - r[g, p]
     )
+
+    # Retired units: the decision r[g, p] while the plant can still run; everything built once its life is over
+    JuMP.@expression(
+        m,
+        retired[g in projects, p in invperiods],
+        _past_life(g, p) ? built[g, p] : 1.0 * r[g, p]
+    )
+
+    # r[g, p] past life is replaced by built[g, p] everywhere; fix it so it is not a free variable
+    for g in projects, p in invperiods
+        _past_life(g, p) && JuMP.fix(r[g, p], 0.0; force = true)
+    end
 
     JuMP.@expression(m, unitsmustretire[g in projects, p in invperiods], 0 + temp)
     JuMP.@expression(
@@ -553,7 +568,7 @@ function cem(system::MarketClearingProblem{Z, T},
         for p in invperiods[1:(end - min_life_time)]
             JuMP.add_to_expression!(
                 unitsmustretire[g, p + min_life_time],
-                unitsdispatchable[g, p] + r[g, p],
+                built[g, p],
             )
         end
 
@@ -760,14 +775,12 @@ function cem(system::MarketClearingProblem{Z, T},
         end
         # Planning Constraints
         for g in projects
-            JuMP.@constraint(m, unitsmustretire[g, p] - r[g, p] <= 0) # Must retire units
+            _past_life(g, p) ||
+                JuMP.@constraint(m, unitsmustretire[g, p] - retired[g, p] <= 0)  # Must retire units
 
-            if p < length(invperiods)
-                JuMP.@constraint(m, r[g, p] - r[g, p + 1] <= 0) # Units should not become dispatchable after being retired
-            end
-
-            if p >= remaining_life_time[g] + 1
-                JuMP.@constraint(m, unitsdispatchable[g, p] == 0) # Units should not be dispatchable beyond remaining life_time
+            # Units should not become dispatchable after being retired
+            if p < length(invperiods) && !_past_life(g, p)
+                JuMP.@constraint(m, retired[g, p] - retired[g, p + 1] <= 0)
             end
 
             if in(g, capacity_mkt_projects)
@@ -1305,7 +1318,7 @@ function cem(system::MarketClearingProblem{Z, T},
         end
         for g in projects
             investment[g, p] = value.(n[g, p])
-            retirement[g, p] = value.(r[g, p])
+            retirement[g, p] = value(retired[g, p])
         end
     end
 
