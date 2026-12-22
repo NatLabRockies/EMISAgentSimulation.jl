@@ -20,15 +20,18 @@ const CASE_NAME = "{{CASE_NAME}}"
 run_checkpoint = "--run_checkpoint" in ARGS
 checkpoint_index = findfirst(==( "--run_checkpoint"), ARGS)
 run_name_index = findfirst(==( "--run_name"), ARGS)
-run_name = run_name_index === nothing ?
-    "$(CASE_NAME)_$(Dates.format(Dates.now(), "yyyymmdd_HHMM"))" :
+run_name = if run_name_index === nothing
+    "$(CASE_NAME)_$(Dates.format(Dates.now(), "yyyymmdd_HHMM"))"
+else
     ARGS[run_name_index + 1]
+end
 @info "Run name: $(run_name)"
 run_checkpoint && checkpoint_index == length(ARGS) &&
     error("Missing simulation year after --run_checkpoint")
 hpc = "--hpc" in ARGS
 pras_threads_index = findfirst(==( "--pras-threads"), ARGS)
-pras_threads = pras_threads_index === nothing ? 16 :
+pras_threads =
+    pras_threads_index === nothing ? 16 :
     parse(Int, ARGS[pras_threads_index + 1])
 
 simulation_settings = Dict(
@@ -41,6 +44,8 @@ markets_included = Dict(
 )
 vre_reserves_bool = EAS.parsebool(simulation_settings["vre_reserves"])
 
+# Folder in BASE_DIR copied into the case data; "" picks Heterogeneous or Homogeneous from the heterogeneity setting.
+template_name = ""
 run_dir = joinpath(RUNS_DIR, CASE_NAME)
 result_path = joinpath(run_dir, "Results", run_name)
 system_timeseries_data_dir = joinpath(TEST_SYSTEM_DIR, "RTS_Data", "timeseries_data_files")
@@ -49,15 +54,17 @@ mkpath(result_path)
 cd(run_dir)
 ENV["SIIP_TIME_SERIES_DIRECTORY"] = SCRATCH_DIR
 active_project = Base.active_project()
-isnothing(active_project) && error("Run this script with the EMIS package project activated")
+isnothing(active_project) &&
+    error("Run this script with the EMIS package project activated")
 emis_project_dir = dirname(active_project)
 
 if !run_checkpoint
-    vre_reserves_bool || error("Project-init run template currently supports vre_reserves=true cases")
+    vre_reserves_bool ||
+        error("Project-init run template currently supports vre_reserves=true cases")
     @info "Copying time series data from $(system_timeseries_data_dir) to $(timeseries_data_dir)"
     @info "This should be called only on first run, Checkpoints will use existing timeseries data"
     mkdir(timeseries_data_dir)
-    cp(system_timeseries_data_dir, timeseries_data_dir; force=true)
+    cp(system_timeseries_data_dir, timeseries_data_dir; force = true)
 end
 
 const Xpress_optimizer = JuMP.optimizer_with_attributes(
@@ -99,7 +106,13 @@ if run_checkpoint && last_year > 0
     simulation = EAS.load_simulation(result_path, last_year)
     case = EAS.get_case(simulation)
     EAS.set_solver!(case, Xpress_optimizer)
-    EAS.load_sienna_systems!(simulation, result_path, last_year, simulation_settings, SCRATCH_DIR)
+    EAS.load_sienna_systems!(
+        simulation,
+        result_path,
+        last_year,
+        simulation_settings,
+        SCRATCH_DIR,
+    )
     current_year = last_year + 1
 else
     case = EAS.CaseDefinition(
@@ -111,14 +124,15 @@ else
         simulation_settings["time_series_data_dir"],
         markets_included,
         Xpress_optimizer;
-        simulation_settings=simulation_settings,
+        simulation_settings = simulation_settings,
+        template_name = template_name,
     )
-    simulation = EAS.create_agent_simulation(case; results_dir=result_path)
+    simulation = EAS.create_agent_simulation(case; results_dir = result_path)
     current_year = 1
 end
 
 EAS.create_parallel_workers(case, hpc)
-pras_worker = EAS.create_pras_worker(hpc; n_threads=pras_threads)
+pras_worker = EAS.create_pras_worker(hpc; n_threads = pras_threads)
 
 @everywhere begin
     using Pkg

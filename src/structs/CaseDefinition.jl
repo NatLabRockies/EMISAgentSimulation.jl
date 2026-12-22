@@ -46,6 +46,7 @@
         parallel_investors: Whether investors' price prediction is to be parallelized.
         parallel_scenarios: Whether each investor's price prediction scenarios are to be parallelized.
         step_size: Step size in hours for the simulation.
+        template_name: Folder in base_dir copied into the case data dir. Default "" uses Heterogeneous/Homogeneous based on heterogeneity.
 """
 
 mutable struct CaseDefinition
@@ -151,7 +152,8 @@ mutable struct CaseDefinition
         ed_interval,
         md_market,
         single_stage,
-        step_size)
+        step_size,
+        template_name::String = "")
         @assert total_horizon >= simulation_years
 
         forecast_type = lowercase(forecast_type)
@@ -229,7 +231,7 @@ mutable struct CaseDefinition
             single_stage,
             step_size)
 
-        make_case_data_dir(case)
+        make_case_data_dir(case, template_name)
         return case
     end
 end
@@ -243,6 +245,7 @@ function CaseDefinition(name::String,
     markets_included::Dict{Symbol, Bool},
     solver::JuMP.MOI.OptimizerWithAttributes;
     simulation_settings::AbstractDict{String},
+    template_name::String = "",
 )
     CaseDefinition(name,
         base_dir,
@@ -297,6 +300,7 @@ function CaseDefinition(name::String,
         ed_horizon = parseint(simulation_settings["ed_horizon"]),
         ed_interval = parseint(simulation_settings["ed_interval"]),
         md_market = parsebool(simulation_settings["md_market"]),
+        template_name = template_name,
     )
 end
 
@@ -361,7 +365,8 @@ function CaseDefinition(name::String,
     ed_interval::Int64 = 1,
     md_market::Bool = false,
     single_stage::Bool = false,
-    step_size::Int64 = 1)
+    step_size::Int64 = 1,
+    template_name::String = "")
     CaseDefinition(name,
         base_dir,
         sys_dir,
@@ -412,7 +417,8 @@ function CaseDefinition(name::String,
         ed_interval,
         md_market,
         single_stage,
-        step_size)
+        step_size,
+        template_name)
 end
 
 get_base_dir(case::CaseDefinition) = case.base_dir
