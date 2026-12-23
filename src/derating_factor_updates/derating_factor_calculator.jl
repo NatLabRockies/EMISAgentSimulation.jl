@@ -425,21 +425,26 @@ const MRI_PERFECT_CATEGORY = "MRI_perfect"
 """
 Counts and wall-clock time of the PRAS assessments run during one call to
 `calculate_derating_factors`, split into accreditation (ELCC/EFC) and shortfall (MRI) calls.
+`accreditation_calls` counts outer `PRAS.assess` accreditation calls (one per group);
+`accreditation_assessments` counts the reliability simulations inside them (the target system,
+the two bounds and each bisection midpoint), which is the number comparable with `shortfall_calls`.
 Reset at the start of each call and logged at the end, so ELCC and MRI runs can be compared.
 """
 mutable struct PRASCallStats
     accreditation_calls::Int
+    accreditation_assessments::Int
     accreditation_seconds::Float64
     shortfall_calls::Int
     shortfall_seconds::Float64
 end
 
-PRASCallStats() = PRASCallStats(0, 0.0, 0, 0.0)
+PRASCallStats() = PRASCallStats(0, 0, 0.0, 0, 0.0)
 
 const PRAS_CALL_STATS = PRASCallStats()
 
 function reset_pras_call_stats!()
     PRAS_CALL_STATS.accreditation_calls = 0
+    PRAS_CALL_STATS.accreditation_assessments = 0
     PRAS_CALL_STATS.accreditation_seconds = 0.0
     PRAS_CALL_STATS.shortfall_calls = 0
     PRAS_CALL_STATS.shortfall_seconds = 0.0
@@ -468,6 +473,8 @@ function pras_group_credit(
         ),
     )
     PRAS_CALL_STATS.accreditation_calls += 1
+    # ELCC/EFC assess the target system once, then the two bounds and each midpoint (all stored).
+    PRAS_CALL_STATS.accreditation_assessments += 1 + length(cc_result.bound_metrics)
     PRAS_CALL_STATS.accreditation_seconds += elapsed
     cc_lower, cc_upper = extrema(cc_result)
     return (cc_lower + cc_upper) / (2 * capacity)
@@ -1042,8 +1049,8 @@ function calculate_derating_factors(
           "derating factor loop = $(round(derating_loop_seconds; digits = 2)) s " *
           "(PRAS assess = $(round(stats.accreditation_seconds + stats.shortfall_seconds; digits = 2)) s, " *
           "remainder is augmented/pruned system construction), " *
-          "total PRAS calls = $(stats.accreditation_calls + stats.shortfall_calls) " *
-          "($(stats.accreditation_calls) ELCC/EFC accreditation in $(round(stats.accreditation_seconds; digits = 2)) s, " *
+          "total PRAS assessments = $(stats.accreditation_assessments + stats.shortfall_calls) " *
+          "($(stats.accreditation_assessments) ELCC/EFC assessments in $(stats.accreditation_calls) accreditation calls, $(round(stats.accreditation_seconds; digits = 2)) s, " *
           "$(stats.shortfall_calls) shortfall in $(round(stats.shortfall_seconds; digits = 2)) s), " *
           "total derating factor calculation time = $(round(total_seconds; digits = 2)) s"
 end

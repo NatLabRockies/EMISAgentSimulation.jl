@@ -1151,7 +1151,12 @@ function create_PRAS_sys_json(
             # dates = range(DateTime("2018-01-01T00:00:00"), step = sys_PRAS_res, length = length(timestep) + sys_PRAS_horizon - 1)
             dates = range(SIM_START_DATE; step = sys_PRAS_res, length = length(timestep))
             data = TS.TimeArray(dates, reconstruct_single_ts)
-            single_time_series = SingleTimeSeries("max_active_power", data)
+            # `forecast.data` holds per-unit values; the multiplier restores MW, as in the ED/MD systems.
+            single_time_series = SingleTimeSeries(
+                "max_active_power",
+                data;
+                scaling_factor_multiplier = get_max_active_power,
+            )
             add_time_series!(sys_PRAS, component_PRAS, single_time_series)
         end
     end
@@ -1180,7 +1185,11 @@ function create_PRAS_sys_json(
         # dates = range(DateTime("2018-01-01T00:00:00"), step = sys_PRAS_res, length = length(timestep) + sys_PRAS_horizon - 1)
         dates = range(SIM_START_DATE; step = sys_PRAS_res, length = length(timestep))
         data = TS.TimeArray(dates, reconstruct_single_ts)
-        single_time_series = SingleTimeSeries("requirement", data)
+        single_time_series = SingleTimeSeries(
+            "requirement",
+            data;
+            scaling_factor_multiplier = get_requirement,
+        )
         add_time_series!(sys_PRAS, service_PRAS, single_time_series)
     end
     remove_time_series!(sys_PRAS, Deterministic)
