@@ -1,4 +1,4 @@
-# using Xpress  # disabled by default; see the commented optimizer branch below to re-enable
+using Xpress
 using HiGHS
 using Gurobi
 using JuMP
@@ -74,8 +74,10 @@ const optimizer = if solver_name == "HiGHS"
         "output_flag" => false,
     )
 elseif solver_name == "Gurobi"
+    # Each process builds its solvers from its own GRB_ENV (defined in the @everywhere block below),
+    # so a worker holds one Gurobi license session instead of one per solve.
     JuMP.optimizer_with_attributes(
-        Gurobi.Optimizer,
+        () -> Main.grb_optimizer(),
         "MIPGap" => 1e-2,
         "TimeLimit" => 7200.0,
         "Threads" => 8,
@@ -84,25 +86,25 @@ elseif solver_name == "Gurobi"
     )
 # Xpress is disabled by default. To re-enable: uncomment `using Xpress` above (both the
 # top-level import and the one in the @everywhere block below), then uncomment this branch.
-# elseif solver_name == "Xpress"
-#     JuMP.optimizer_with_attributes(
-#         Xpress.Optimizer,
-#         "MIPRELSTOP" => 1e-2,
-#         "BARGAPSTOP" => 1e-4,
-#         "BARDUALSTOP" => 1e-4,
-#         "BARPRIMALSTOP" => 1e-4,
-#         "MATRIXTOL" => 1e-8,
-#         "BARORDER" => 1,
-#         "CHOLESKYTOL" => 1e-20,
-#         "CHOLESKYALG" => 1,
-#         "BARTHREADS" => 8,
-#         "SCALING" => 2,
-#         "BARSTEPSTOP" => 1e-10,
-#         "OUTPUTLOG" => 0,
-#         "PRESOLVE" => 1,
-#         "MAXTIME" => 7200,
-#         "NUMERICALEMPHASIS" => 1,
-#     )
+elseif solver_name == "Xpress"
+    JuMP.optimizer_with_attributes(
+        Xpress.Optimizer,
+        "MIPRELSTOP" => 1e-2,
+        "BARGAPSTOP" => 1e-4,
+        "BARDUALSTOP" => 1e-4,
+        "BARPRIMALSTOP" => 1e-4,
+        "MATRIXTOL" => 1e-8,
+        "BARORDER" => 1,
+        "CHOLESKYTOL" => 1e-20,
+        "CHOLESKYALG" => 1,
+        "BARTHREADS" => 8,
+        "SCALING" => 2,
+        "BARSTEPSTOP" => 1e-10,
+        "OUTPUTLOG" => 0,
+        "PRESOLVE" => 1,
+        "MAXTIME" => 7200,
+        "NUMERICALEMPHASIS" => 1,
+    )
 else
     error("Unsupported --solver \"$(solver_name)\"; supported solvers: HiGHS, Gurobi (Xpress currently disabled)")
 end
@@ -151,7 +153,7 @@ pras_worker = EAS.create_pras_worker(hpc; n_threads=pras_threads)
 @everywhere begin
     using Pkg
     Pkg.activate($emis_project_dir)
-    # using Xpress  # disabled by default; see the commented optimizer branch above to re-enable
+    using Xpress  # disabled by default; see the commented optimizer branch above to re-enable
     using HiGHS
     using Gurobi
     using EMISAgentSimulation
@@ -161,6 +163,10 @@ pras_worker = EAS.create_pras_worker(hpc; n_threads=pras_threads)
     using JLD2
     using TimerOutputs
     global_logger(ConsoleLogger(stderr, Logging.Info))
+
+    # One Gurobi environment per process, reused by every solve (see the Gurobi optimizer branch above).
+    const GRB_ENV = $solver_name == "Gurobi" ? Gurobi.Env() : nothing
+    grb_optimizer() = Gurobi.Optimizer(GRB_ENV)
 end
 
 @everywhere [pras_worker] ENV["SIIP_TIME_SERIES_DIRECTORY"] = $SCRATCH_DIR

@@ -14,8 +14,8 @@ set -eo pipefail
 
 # ---- User settings (override by exporting the variable before submitting) -----------------------
 
-# Solver to use for the simulation: HiGHS (default) or Gurobi. Xpress is currently disabled in the run template.
-SOLVER=${SOLVER:-HiGHS}
+# Solver to use for the simulation: Gurobi or Xpress are tested. 
+SOLVER=${SOLVER:-Xpress}
 
 # Repository root. Default: the directory the job was submitted from, else the directory above this script.
 REPO=${EMIS_REPO:-${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}}
