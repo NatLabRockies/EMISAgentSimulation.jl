@@ -72,6 +72,22 @@ the [Project Initialization Guide](src/project_init/README.md) for the required 
 and setup steps. A starter template is available in
 `config/project_templates/project_spec/`.
 
+## Solver (Xpress)
+
+The run template [scripts/template/run_EMIS_template.jl](scripts/template/run_EMIS_template.jl) uses FICO Xpress
+through Xpress.jl. The Xpress library comes from your environment (for example `module load xpressmp/9.8.1`
+on an HPC system), not from this package. The template logs the version it loaded at the start of a run.
+EMIS was tested with Xpress 9.8.1 and 9.2.5.
+
+By default the template wraps Xpress in `EMISAgentSimulation.TangentMIQP`
+([src/solvers/TangentMIQP.jl](src/solvers/TangentMIQP.jl)), set by `USE_TANGENTMIQP`. For unit-commitment and
+dispatch problems with quadratic costs, it first solves a MILP in which each quadratic cost is replaced by tangent
+lines, then, if that schedule is not within the gap, the original problem warm-started from it. All other problems
+(LPs, the investors' CEM, PSI's dual re-solves) go to Xpress unchanged. The result has the same gap guarantee as
+plain Xpress, but the schedule and prices can differ within the gap. In 15-year ERCOT runs with Xpress 9.8.1, the
+UC/ED wall time went from 61-77 h (plain) to 34-43 h. Each qualifying solve is logged to `tangentmiqp_log.csv` in the results
+directory. Set `USE_TANGENTMIQP = false` in the run script for plain Xpress.
+
 ## Getting the Example Data (Git LFS)
 
 The CSV files under `config/example_systems/` (about 63 MB) are stored with
