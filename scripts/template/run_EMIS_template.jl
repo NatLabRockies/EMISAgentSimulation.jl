@@ -60,8 +60,19 @@ if !run_checkpoint
     cp(system_timeseries_data_dir, timeseries_data_dir; force=true)
 end
 
+# Xpress library actually loaded (set by the environment, e.g. `module load xpressmp/9.8.1`; tested with 9.8.1)
+@info "Xpress library version $(Xpress.get_version())"
+
+# TangentMIQP (EAS.TangentMIQP): UC/ED MIQPs with quadratic costs are solved through a tangent-relaxation MILP, then the
+# warm-started MIQP if needed; all other problems (LPs, CEM, PSI dual re-solves) go to Xpress unchanged. Same gap
+# guarantee as plain Xpress, but the schedule (and prices) can differ within the gap. Set to false for plain Xpress.
+const USE_TANGENTMIQP = true
+if USE_TANGENTMIQP
+    ENV["TANGENTMIQP_LOG"] = joinpath(result_path, "tangentmiqp_log.csv")   # one line per qualifying solve
+end
+
 const Xpress_optimizer = JuMP.optimizer_with_attributes(
-    Xpress.Optimizer,
+    USE_TANGENTMIQP ? () -> EAS.TangentMIQP.Optimizer(Xpress.Optimizer) : Xpress.Optimizer,
     "MIPRELSTOP" => 1e-2,
     "BARGAPSTOP" => 1e-4,
     "BARDUALSTOP" => 1e-4,
@@ -134,5 +145,8 @@ pras_worker = EAS.create_pras_worker(hpc; n_threads=pras_threads)
 end
 
 @everywhere [pras_worker] ENV["SIIP_TIME_SERIES_DIRECTORY"] = $SCRATCH_DIR
+if USE_TANGENTMIQP
+    @everywhere workers() ENV["TANGENTMIQP_LOG"] = $(ENV["TANGENTMIQP_LOG"])
+end
 
 EAS.run_agent_simulation(simulation, current_siip_sim, siip_system, current_year)
