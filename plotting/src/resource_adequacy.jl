@@ -63,7 +63,7 @@ function plot_pras_shortfall()
             fig = Figure(size = (72 * 15, 72 * 10), fontsize = 10)
             Label(fig[0, 1:2], "Shortfall (MWh) for Investment Year $iy and Load Scenario $sc"; fontsize = 20)
             ax = Axis(fig[1, 1]; xlabel = "Month", ylabel = "Weather Year", xlabelsize = 20, ylabelsize = 20,
-                      yticks = (0:length(wys)-1, string.(wys)), xticks = 0:length(ms)-1)
+                      yticks = (0:length(wys)-1, string.(wys)), xticks = (0:length(ms)-1, string.(ms)))   # month numbers
             hm = heatmap!(ax, 0:length(ms)-1, 0:length(wys)-1, permutedims(H); colormap = :hot)
             Colorbar(fig[1, 2], hm; label = "Shortfall(MWh)")
             results_dir = c.plot_dir_flag ? fig_path("resource_adequacy", "pras_shortfall", scen_name) :

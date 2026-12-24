@@ -32,6 +32,11 @@ julia +1.12 --project="$P" "$P/ra_viz.jl" --config "$CONFIG" "$@" || exit 1
 
 # Slide deck (plotting/slides/make_slides.py): SLIDES=<yaml>, else slides.yaml next to the settings file or this script
 HERE=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+# The settings the plotting ran with go along, so the deck uses the same runs and plot folder; a failing slide build
+# fails the job.
 for s in "${SLIDES:-}" "$(dirname "$CONFIG")/slides.yaml" "$HERE/slides.yaml"; do
-    if [[ -n $s && -f $s ]]; then python3 "$P/slides/make_slides.py" "$s"; break; fi
+    if [[ -n $s && -f $s ]]; then
+        python3 "$P/slides/make_slides.py" "$s" --plot-settings "$CONFIG" || { echo "slide deck failed: $s" >&2; exit 1; }
+        break
+    fi
 done

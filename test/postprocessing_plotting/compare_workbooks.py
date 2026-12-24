@@ -13,9 +13,8 @@ import numpy as np
 import pandas as pd
 
 _args = sys.argv[1:]
-sys.argv = sys.argv[:1]   # keep viz_config's flag parser away from our arguments
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "plotting"))
-from viz_utils import read_workbook, workbook_exists  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # csv_workbook.py next to this script
+from csv_workbook import read_workbook, workbook_exists  # noqa: E402
 
 
 def frame_mismatch(a, b):

@@ -31,9 +31,8 @@ _parser.add_argument("--reserve-products", nargs="+", default=["Reg_Up", "Reg_Do
                      help="markets_data/reserve_products.csv all_products (reserve_price_* sheet names)")
 _parser.add_argument("--investors", nargs="+", default=["investor1", "investor2", "investor3", "investor4"])
 args = _parser.parse_args()
-sys.argv = sys.argv[:1]   # keep viz_config's flag parser away from our arguments
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "plotting"))
-from viz_utils import read_workbook  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # csv_workbook.py next to this script
+from csv_workbook import read_workbook  # noqa: E402
 
 N, Z, FS, CAT = args.num_years, args.num_zones, args.first_stage, args.category
 HOURS = 8760

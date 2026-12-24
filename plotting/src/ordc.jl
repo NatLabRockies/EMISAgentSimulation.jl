@@ -120,7 +120,11 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
     end
     names_ = [r.label for r in runs]
     P = [i for i in eachindex(runs) if psi[i] !== nothing]                         # runs with a store
-    O = [i for i in P if psi[i]["Synchronous"] !== nothing]                         # runs with ORDC products
+    # runs with each ORDC product, and with any of them (a run can have one product without the other)
+    Op = Dict(p => [i for i in P if psi[i][p] !== nothing] for p in ORDC_PRODUCTS)
+    O = [i for i in P if any(psi[i][p] !== nothing for p in ORDC_PRODUCTS)]
+    p_title = something(findfirst(p -> !isempty(Op[p]), collect(ORDC_PRODUCTS)), 1)
+    p_title = ORDC_PRODUCTS[p_title]                                                # product named in the fig 1 title
     src = "Source: sim year $Y of " * join(["$(r.label) ($(basename(r.run_dir)))" for r in runs], ", ") *
           ". PSI UC results store and EMIS run outputs."
     tech_of_unit = [Dict(zip(e["units"].unit, e["units"].tech)) for e in em]
@@ -133,12 +137,16 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
         for (j, p) in enumerate(ORDC_PRODUCTS)
             ax = oaxis(fig[1, j]; title = p, xlabel = "Reserves (MW)", ylabel = j == 1 ? "UC reserve price (\$/MWh)" : "")
             push!(axs, ax)
+            if isempty(Op[p])
+                text!(ax, 0.5, 0.5; text = "no run has a $p ORDC product", space = :relative, align = (:center, :center))
+                continue
+            end
             # x range: the cleared quantities (+25%) and the first block of each curve; the last breakpoints can lie far out
-            xmax = max(1.25 * maximum(maximum(psi[i][p]["mw"]) for i in O),
-                       1.1 * maximum(median(psi[i][p]["bp"][:, min(2, end)]) for i in O))
-            ymax = maximum(max(maximum(psi[i][p]["slope"]), maximum(psi[i][p]["price"])) for i in O) * 1.08
+            xmax = max(1.25 * maximum(maximum(psi[i][p]["mw"]) for i in Op[p]),
+                       1.1 * maximum(median(psi[i][p]["bp"][:, min(2, end)]) for i in Op[p]))
+            ymax = maximum(max(maximum(psi[i][p]["slope"]), maximum(psi[i][p]["price"])) for i in Op[p]) * 1.08
             elems, labs = Any[], String[]
-            for i in O
+            for i in Op[p]
                 d = psi[i][p]
                 seen = Set{Vector{Float64}}()
                 for h in 1:size(d["bp"], 1)                                  # the distinct curves
@@ -146,12 +154,12 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
                     key in seen && continue
                     push!(seen, key)
                     x, yv = d["bp"][h, :], d["slope"][h, :]
-                    stairs!(ax, vcat(x, xmax), vcat(yv, 0.0, 0.0); step = :post, color = lighten(ORDC_RUN_COLORS[i]), linewidth = 1.1)
+                    stairs!(ax, vcat(x, xmax), vcat(yv, 0.0, 0.0); step = :post, color = lighten(runcolor(i)), linewidth = 1.1)
                 end
-                push!(elems, LineElement(color = lighten(ORDC_RUN_COLORS[i]), linewidth = 1.5))
+                push!(elems, LineElement(color = lighten(runcolor(i)), linewidth = 1.5))
                 push!(labs, "$(names_[i]): curve as modeled in UC ($(length(seen)) distinct)")
             end
-            for i in O
+            for i in Op[p]
                 d = psi[i][p]
                 scatter!(ax, d["mw"], d["price"]; markersize = 2.5, color = (runcolor(i), 0.25), strokewidth = 0)
                 push!(elems, MarkerElement(color = runcolor(i), marker = :circle, markersize = 7))
@@ -161,12 +169,13 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
             axislegend(ax, elems, labs; position = :rt, framevisible = false, labelsize = 7.5, rowgap = 0)
         end
         linkyaxes!(axs...)
-        s = [psi[i]["Synchronous"] for i in O]
-        title = length(O) >= 2 ?
+        Ot = Op[p_title]
+        s = [psi[i][p_title] for i in Ot]
+        title = length(Ot) >= 2 ?
             (dm = mean(s[end]["mw"]) - mean(s[1]["mw"]);
-             "Year $Y: $(names_[O[end]]) clears $(commas(abs(dm))) MW $(dm >= 0 ? "more" : "less") Synchronous reserve than " *
-             "$(names_[O[1]]) on average (mean price \$$(commas(mean(s[end]["price"]))) vs \$$(commas(mean(s[1]["price"])))/MWh)") :
-            "Year $Y: $(names_[O[1]]) Synchronous reserve clearing (mean $(commas(mean(s[1]["mw"]))) MW, \$$(commas(mean(s[1]["price"])))/MWh)"
+             "Year $Y: $(names_[Ot[end]]) clears $(commas(abs(dm))) MW $(dm >= 0 ? "more" : "less") $p_title reserve than " *
+             "$(names_[Ot[1]]) on average (mean price \$$(commas(mean(s[end]["price"]))) vs \$$(commas(mean(s[1]["price"])))/MWh)") :
+            "Year $Y: $(names_[Ot[1]]) $p_title reserve clearing (mean $(commas(mean(s[1]["mw"]))) MW, \$$(commas(mean(s[1]["price"])))/MWh)"
         ofinish(fig, sub, "fig1_clearing_points.png", title,
                 "Each dot is one hour: total reserves cleared in UC and the UC price (requirement-constraint dual). Curves are " *
                 "drawn as the price blocks Sienna optimizes (segment price between breakpoints).\n" * src)
@@ -182,7 +191,7 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
             ax = oaxis(fig[1, j]; title = p, xlabel = "Month", ylabel = j == 1 ? "Reserves cleared in UC (MW)" : "",
                        xticks = MONTH_TICKS)
             push!(axs, ax)
-            for i in O
+            for i in Op[p]
                 v = psi[i][p]["mw"]
                 lo, hi = monthly(x -> quantile(x, 0.05), v), monthly(x -> quantile(x, 0.95), v)
                 band!(ax, 1:12, lo, hi; color = (runcolor(i), 0.12))
@@ -221,8 +230,10 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
         m = Dict(i => (mean(psi[i]["energy_uc"]), mean(psi[i]["energy_ed"])) for i in P)
         title = "Year $Y: mean energy price UC " * join(["\$" * commas(m[i][1]) for i in P], " vs ") * "; ED " *
                 join(["\$" * commas(m[i][2]) for i in P], " vs ") * "/MWh (" * join(names_[P], ", ") * ")"
-        eq = !isempty(O) && all(isapprox(psi[i]["Primary"]["price"], psi[i]["Synchronous"]["price"]; rtol = 1e-5, atol = 1e-8) for i in O)
-        noordc = names_[setdiff(P, O)]
+        both = intersect(Op["Primary"], Op["Synchronous"])                           # runs with both products
+        eq = !isempty(both) && all(isapprox(psi[i]["Primary"]["price"], psi[i]["Synchronous"]["price"]; rtol = 1e-5, atol = 1e-8)
+                                   for i in both)
+        noordc = names_[setdiff(P, Op["Synchronous"])]
         ofinish(fig, sub, "fig3_price_duration.png", title,
                 (eq ? "Primary prices equal Synchronous in every hour of the ORDC runs. " : "Primary prices are not shown. ") *
                 (isempty(noordc) ? "" : join(noordc, ", ") * " has no Synchronous product. ") *
@@ -234,6 +245,7 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
     rev = DataFrame(run = String[], product = String[], unit = String[], tech = String[], revenue = Float64[])
     for i in O, p in ORDC_PRODUCTS
         d = psi[i][p]
+        d === nothing && continue
         r = vec(sum(d["prov"] .* d["price"]; dims = 1))
         for (u, v) in zip(d["units"], r)
             tok = split(u, "_"); tk = length(tok) > 1 ? String(tok[2]) : u
@@ -258,7 +270,7 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
                      label = "$(names_[i]) (total \$$(commas(sum(v)))M)")
         end
         legend_in!(ax, :rt)
-        match_ok = [(names_[i], p) for i in O, p in ORDC_PRODUCTS if !ordc_emis_matches(psi[i][p])]
+        match_ok = [(names_[i], p) for i in O, p in ORDC_PRODUCTS if psi[i][p] !== nothing && !ordc_emis_matches(psi[i][p])]
         ofinish(fig, sub, "fig4_ordc_revenue_by_tech.png", "ORDC revenue by technology, year $Y (UC price × UC reserve provision)",
                 "Computed from the PSI store. " *
                 (isempty(match_ok) ? "EMIS records the same provision (realized reserve_perc_uc has the PSI pattern), so investors receive this revenue." :
@@ -355,7 +367,7 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
     # 7. Energy price spikes: zone-hours at the cap by month, and mean ED price by zone
     zones = em[1]["zones"]; nz = length(zones)
     fig = ofig(15, 4.9)
-    cnt(o, st) = [sum(sum(o["energy_$(st)_z"][hours_idx .== m, :] .>= ORDC_PRICE_CAP)) for m in 1:12]
+    cnt(o, st) = [sum(sum(o["energy_$(st)_z"][hours_idx .== m, :] .>= o["cap_$st"])) for m in 1:12]
     ymaxc = maximum(maximum(cnt(em[i], st)) for i in 1:nR, st in ("uc", "ed"))
     for (j, st) in enumerate(("uc", "ed"))
         ax = oaxis(fig[1, j]; title = "Zone-hours at the \$10,000/MWh cap, $(uppercase(st))", xlabel = "Month",
@@ -380,7 +392,7 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
     ylims!(ax, 0, zt * 1.3)
     legend_in!(ax, :rt)
     ue = [em[i]["unserved_ed"] for i in 1:nR]
-    cz = [count(>=(ORDC_PRICE_CAP), em[i]["energy_ed_z"]) for i in 1:nR]
+    cz = [count(>=(em[i]["cap_ed"]), em[i]["energy_ed_z"]) for i in 1:nR]
     ofinish(fig, sub, "fig7_energy_price_spikes.png",
             "Year $Y: ED zone-hours at the price cap " * join(commas.(cz), " vs ") * "; unserved energy " *
             join([string(round(v; digits = 2)) for v in ue], " vs ") * " MWh (" * join(names_, ", ") * ")",
@@ -493,7 +505,7 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
     for (st, L) in (("uc", "UC"), ("ed", "ED"))
         add("Energy price", "$L mean (zone mean)", "\$/MWh", o -> mean(o["energy_$(st)_z"]))
         add("Energy price", "$L median", "\$/MWh", o -> median(vec(mean(o["energy_$(st)_z"]; dims = 2))))
-        add("Energy price", "$L zone-hours at cap", "count", o -> count(>=(ORDC_PRICE_CAP), o["energy_$(st)_z"]))
+        add("Energy price", "$L zone-hours at cap", "count", o -> count(>=(o["cap_$st"]), o["energy_$(st)_z"]))
         for z in 1:nz
             add("Energy price", "$L mean, zone $z", "\$/MWh", o -> mean(o["energy_$(st)_z"][:, z]))
         end
@@ -570,12 +582,20 @@ function plot_ordc_horizon(runs::Vector{OrdcRun}, years::Vector{Int}, per_year)
     ACTIVE = Set(["Queue", "Planned", "Existing"])
     ev = DataFrame(run = String[], year = Int[], event = String[], unit = String[], tech = String[], investor = String[],
                    MW = Float64[], from_phase = String[], to_phase = String[])
+    # events come from consecutive end-of-year checkpoints over years[1]..years[end], not only the selected years, so
+    # an event is dated in the year it happened even when ordc_years is sparse (e.g. [1, 5, 13])
+    y_first, y_last = extrema(years)
+    ev_years = collect(y_first:y_last)
     for (i, r) in enumerate(runs)
-        u1 = per_year[years[1]].units[i]
+        u1 = per_year[y_first].units[i]
         prev = Dict{String, String}(row.unit => (row.phase == "Option" ? "Option" : "Existing")
                                     for row in eachrow(u1) if !occursin("_year_", row.unit))
-        for y in years
-            u = per_year[y].units[i]
+        for y in ev_years
+            u = haskey(per_year, y) ? per_year[y].units[i] : ordc_unit_phases(r, y)
+            if u === nothing
+                println("   Warning: no checkpoint simulation_data_year_$y.h5 for $(r.label): its events are counted in the next year")
+                continue
+            end
             for row in eachrow(u)
                 a, b = get(prev, row.unit, nothing), row.phase
                 kind = a === nothing && b in ACTIVE ? "new investment" :
@@ -604,17 +624,17 @@ function plot_ordc_horizon(runs::Vector{OrdcRun}, years::Vector{Int}, per_year)
     ymax = ymin = 0.0
     axs = Axis[]
     for (i, nm) in enumerate(names_)
-        ax = oaxis(fig[2, i]; xticks = (years, ["Year $y" for y in years]), xgridvisible = false,
+        ax = oaxis(fig[2, i]; xticks = (ev_years, ["Year $y" for y in ev_years]), xgridvisible = false,
                    ylabel = i == 1 ? "MW nameplate (+ invest / online, − retire / cancel)" : "",
-                   xticklabelrotation = length(years) > 8 ? π / 4 : 0)
+                   xticklabelrotation = length(ev_years) > 8 ? π / 4 : 0)
         Label(fig[1, i], nm; halign = :left, font = :bold, color = runcolor(i), tellwidth = false)
         push!(axs, ax)
         e = ev[ev.run .== nm, :]
         for (k, (kind, sgn, light)) in enumerate(KINDS)
-            x = Float64.(years) .+ (k - 2.5) * (W + 0.02)
+            x = Float64.(ev_years) .+ (k - 2.5) * (W + 0.02)
             base = zeros(length(x))
             for t in techs
-                v = [sum(e.MW[(e.year .== y) .& (e.event .== kind) .& (e.tech .== t)]; init = 0.0) for y in years] .* sgn
+                v = [sum(e.MW[(e.year .== y) .& (e.event .== kind) .& (e.tech .== t)]; init = 0.0) for y in ev_years] .* sgn
                 any(!=(0), v) || continue
                 barplot!(ax, x, v; offset = base, width = W, color = light ? lighten(tc(t), 0.5) : tc(t),
                          strokecolor = light ? ocol(O_INK2) : :white, strokewidth = light ? 0.6 : 1)

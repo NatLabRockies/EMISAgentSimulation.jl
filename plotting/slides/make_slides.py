@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Build a PowerPoint deck from the EMIS plotting output (figures under plot_dir), as described by a YAML file.
 
-    python make_slides.py slides.yaml [--output deck.pptx]
+    python make_slides.py slides.yaml [--output deck.pptx] [--plot-settings plot_settings.yaml]
+
+--plot-settings (run_plotting.sh passes the settings the plotting ran with): its cases label the per_run slides
+(unless the slides YAML lists 'runs') and its plot_dir, if set, is where the figures are read from.
 
 The YAML lists the deck's sections and slides; each slide shows one or more figures (PNG files relative to plot_dir).
 Template: EMISAgentSimulation.jl/plotting/slides/slides.yaml (copy it next to your plot_settings.yaml and edit).
@@ -158,10 +161,21 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config", help="slides YAML")
     ap.add_argument("--output", "-o", help="output .pptx (default: the YAML 'output', relative to the YAML)")
+    ap.add_argument("--plot-settings", help="plot settings YAML the plotting ran with; overrides the YAML's "
+                                            "plot_settings, and its plot_dir (if set) overrides the YAML's plot_dir")
     a = ap.parse_args()
     cfg = load(a.config)
     base = os.path.dirname(os.path.abspath(a.config))
     plot_dir = rel(base, cfg["plot_dir"])
+    if a.plot_settings:
+        ps_path = os.path.abspath(a.plot_settings)
+        if not os.path.isfile(ps_path):
+            die(f"--plot-settings not found: {ps_path}")
+        cfg["plot_settings"] = ps_path                      # absolute, so rel() keeps it
+        with open(ps_path) as fh:
+            ps = yaml.safe_load(fh) or {}
+        if ps.get("plot_dir"):                              # relative to the settings file, as the plotting resolves it
+            plot_dir = rel(os.path.dirname(ps_path), ps["plot_dir"])
     if not os.path.isdir(plot_dir):
         die(f"plot_dir not found: {plot_dir} (run the plotting first)")
     out = os.path.abspath(a.output) if a.output else rel(base, cfg.get("output", "results.pptx"))

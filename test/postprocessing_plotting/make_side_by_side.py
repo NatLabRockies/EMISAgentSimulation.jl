@@ -31,7 +31,7 @@ base = os.path.dirname(os.path.abspath(a.out))
 rel = lambda d, f: html.escape(os.path.relpath(os.path.join(d, f), base))
 rows = []
 for f in sorted(left | right):
-    cells = "".join(f'<td>{"<img src=%s>" % chr(34) + rel(d, m[f]) + chr(34) if f in m else "(missing)"}</td>'
+    cells = "".join(f'<td><img src="{rel(d, m[f])}"></td>' if f in m else "<td>(missing)</td>"
                     for d, m in ((a.left, lp), (a.right, rp)))
     rows.append(f"<tr><th colspan=2>{html.escape(f)}</th></tr><tr>{cells}</tr>")
 only = sorted(left ^ right)

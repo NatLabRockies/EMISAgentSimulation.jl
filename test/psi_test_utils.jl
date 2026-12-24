@@ -2,6 +2,9 @@
 # test/test_systems fixtures (test_PSI_build_solve.jl, test_ordc_simulation.jl).
 # Safe to include more than once.
 
+# Xpress only here: these tests solve with it, the rest of the suite runs without an Xpress install
+using Xpress
+
 const TEST_SYSTEMS_DIR = joinpath(@__DIR__, "test_systems")
 
 # Same Xpress settings as production (run_gs_15_years.jl). NOTE: MAXTIME is
@@ -56,9 +59,12 @@ end
 # DeviceModel/ServiceModel in the template — those components are silently
 # dropped from the optimization instead of failing the build. This makes that
 # failure mode a hard test failure.
+# Only devices (generators, loads, storage, branches) and services need a DeviceModel/ServiceModel; topology
+# components (buses, areas, arcs, load zones) are handled by the network model and never appear in the template.
 function _unmodeled_component_types(template::PSI.ProblemTemplate, sys::PSY.System)
     modeled_types = Set(PSI.get_component_types(template))
-    return [t for t in PSY.get_existing_component_types(sys) if !(t in modeled_types)]
+    return [t for t in PSY.get_existing_component_types(sys)
+            if (t <: PSY.Device || t <: PSY.Service) && !(t in modeled_types)]
 end
 
 function _build_and_solve!(model::PSI.DecisionModel)

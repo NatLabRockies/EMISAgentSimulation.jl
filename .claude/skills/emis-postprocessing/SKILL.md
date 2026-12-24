@@ -133,6 +133,36 @@ same 102 figures, ~1.7 GB of `df_all_*.csv` in the plot folder. — jobs 2017372
 
 ## 5. Pitfalls and open bugs
 
+- **PR #59 review findings, verified by reading the code at 04211e5 [aa/port_viz] — 2026-12-24. All FIXED on
+  aa/port_viz the same day (commit after 04211e5); checked by plotting job 20590491 (ercot_20261203 15-yr No/Step/Curved,
+  `ordc_years: [1, 5, 13]`, output GS_2026/Output_processing/ercot_20261203_y15_pr59fix_test): horizon events now
+  fall in every year 1-13; vs the Dec 17 plots, all_outputs_y1.csv changes only in the 4 shortage/unserved rows (x100
+  exactly), the other 71 rows incl. cap-hour counts are identical; the deck used the --plot-settings plot_dir.**
+  - **Verified unit fact:** realized `energy_voll_uc` (year_1.h5, no_ordc) sums to 151,090.75 = the PSI store's
+    `SystemBalanceSlackUp__Area` (UC, first 24 h of each day) sum in system per unit; system base 100 MW
+    (`units_settings.base_value`) → 15.1 TWh UC slack in year 1 (13.4 TWh ED). — job 20590491 + h5py check — 2026-12-24
+  Findings (as reviewed, before the fixes):
+  - ORDC fig 1+: eligible runs are chosen by `Synchronous` only (`plotting/src/ordc.jl:123`), then every product in
+    `ORDC_PRODUCTS` is dereferenced → a run without `Primary` crashes, a Primary-only run is dropped.
+  - `ORDC_RUN_COLORS[i]` (`ordc.jl:149,151`) is not cyclic like `runcolor` (`ordc.jl:23`) → BoundsError for run 7+.
+  - Cap-event counts use a fixed `ORDC_PRICE_CAP = 9999` (`ordc_data.jl:15`; used `ordc.jl:358,383,496`), but
+    `scale_voll` (`src/markets_simulation/siip_simulation_definition.jl:269`) scales prices >= 990 by
+    `resolution/60` → zero cap events for sub-hourly ED. Latent: GS/RTS runs use `rt_resolution` 60.
+  - Horizon events (`ordc.jl:570-590`) compare only the selected `ordc_years`, so sparse years misdate events.
+  - `energy_voll`/`reserve_voll_uc` in `realized_market_data` are system per-unit (EMIS divides PSI MW results by
+    `base_power`, `siip_simulation_definition.jl:1367-1390,1543-1575`); `ordc_data.jl:115,119` sums them as MWh
+    → 100x low on a 100 MW base.
+  - PRAS heat-map x ticks are positions 0..11, not month labels (`plotting/src/resource_adequacy.jl:65`).
+  - `run_plotting.sh:36`: a failing `make_slides.py` is followed by `break` → job exits 0.
+  - `submit_workflow.py all` writes `<name>_plot_settings.yaml` in the workflow dir, but the slide builder picks a
+    `slides.yaml` whose `plot_settings:` is the original file → per-run slides use the wrong labels.
+  - `prepare_ra` (`postprocessing/src/utils/pras_results_parsing.jl:24`) ignores `num_years` (loads every year).
+  - `plot_from_pp` (`postprocessing/templates/submit_workflow.py:157`) sets `num_years` = smallest run horizon and
+    writes no `cost_years` → system cost of longer runs divided by the shorter horizon.
+  - `compare_workbooks.py:18` and `check_postprocessing_outputs.py:36` import `viz_utils` (Python, removed by the
+    port) → ModuleNotFoundError.
+  - `make_side_by_side.py:35` builds `<img src=">path"` (the `>` inside the quotes) → broken images.
+
 - **BUG-1 (open, pre-existing; fix after the port): investment-capacity plot is always empty.** `plot_capacity`
   (`plotting/src/capacity.jl` `plot_capacity`, from EMISPlotting `viz_utils.py:2176`) reads `investment_cap_by_year_<tech>.csv`, which post-processing never writes (only the
   combined `investment_cap_by_year.csv`, which has data, e.g. 8400-10200 MW PVe per year). `df_cap_investment_cap_by_year.csv`

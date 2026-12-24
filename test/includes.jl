@@ -15,7 +15,6 @@ using StorageSystemsSimulations
 using HydroPowerSimulations
 using InfrastructureSystems
 using JuMP
-using Xpress
 using HDF5
 using AxisArrays
 using DataFrames

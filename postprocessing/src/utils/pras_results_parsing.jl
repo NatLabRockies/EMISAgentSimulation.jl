@@ -38,6 +38,7 @@ function prepare_ra(
         if !(isnothing(filename))
             scenario_number = parse(Int, filename.captures[1])
             investment_year = parse(Int, filename.captures[2])
+            investment_year > num_years && continue      # outside the post-processed horizon (--num-years)
             sf = load_shortfall_h5(joinpath(shortfall_results_dir, file))
             df = DataFrame(
                 "timestamp"       => sf.timestamps,

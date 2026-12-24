@@ -131,13 +131,14 @@ include(joinpath(@__DIR__, "includes.jl"))
     end
 
     # ── Load types: confirm StaticPowerLoad is registered for the load type(s)
-    # actually present in the bundled test system, and surface any other load
+    # actually present in the RTS-GMLC example system, and surface any other load
     # types present so they don't silently fall out of the optimization model
     # (PSI only @warns, doesn't error, on an unmodeled component type — see the
     # PowerLoad/StandardLoad mismatch fixed in PSI_definitions.jl). ──────────
     @testset "Load device models cover the load types present in the test system" begin
+        # The tracked RTS-GMLC example system (Git LFS, pulled in CI), not the local-only test/test_systems fixtures
         sys = PSY.System(
-            joinpath(@__DIR__, "test_systems", "sys_MD_year1.json");
+            joinpath(dirname(@__DIR__), "config", "example_systems", "rts_gmlc", "project_spec", "rts_gmlc_zonal_sys.json");
             runchecks = false,
         )
 
@@ -162,7 +163,7 @@ include(joinpath(@__DIR__, "includes.jl"))
             n > 0 && (load_counts[T] = n)
         end
 
-        @info "Load component types present in MD test system" load_counts
+        @info "Load component types present in the RTS-GMLC example system" load_counts
 
         # PSI_definitions.jl registers PSI.StaticPowerLoad for exactly these
         # two load types across UC/MD/ED. Every load type actually present in

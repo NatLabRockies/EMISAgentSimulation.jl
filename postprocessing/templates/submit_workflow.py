@@ -10,7 +10,8 @@ and run it from anywhere:
     ./submit_workflow.py plot            one plotting job for plot_settings.yaml (runs must be post-processed)
     ./submit_workflow.py all             both; the plotting job waits for every post-processing job and plots the runs
                                          of pp_cases.csv (labels from its 'label' column), not plot_cases.csv:
-                                         results_dir = output_dir, num_years = the smallest num_years of those runs;
+                                         results_dir = output_dir, num_years = the smallest num_years of those runs,
+                                         cost_years (system cost divisor) = each run's own num_years;
                                          plot_dir, formats and dpi come from plot_settings.yaml
 options:
     --dry-run              check the inputs and write the workflow file, do not submit
@@ -164,8 +165,10 @@ def plot_from_pp(settings_file, out_dir, cases, wf_dir, name):
     os.makedirs(wf_dir, exist_ok=True)
     with open(cases_csv, "w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["run", "label", "run_dir"])          # run_dir: raw run outputs for the ORDC figures
-        w.writerows([c["run"], c["label"], c["run_dir"]] for c in cases)
+        # run_dir: raw run outputs for the ORDC figures; cost_years: each run's own processed horizon, the divisor of
+        # its average annual system cost (num_years above is the smallest horizon, shared by the other figures)
+        w.writerow(["run", "label", "run_dir", "cost_years"])
+        w.writerows([c["run"], c["label"], c["run_dir"], c["num_years"]] for c in cases)
     path = os.path.join(wf_dir, name + "_plot_settings.yaml")
     with open(path, "w") as fh:
         fh.write(f"# written by submit_workflow.py all from {settings_file} and the post-processing cases\n")

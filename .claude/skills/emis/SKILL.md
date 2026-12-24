@@ -115,6 +115,17 @@ existing capacity (`market_project_creator.jl:299`); non-ORDC reserve scaling by
   without them every test errors during `Xpress` initialization. One file:
   `julia --project=test test/runtests.jl test_project_input_validation`. The 4 `@test_broken` in `test/test_ordc.jl`
   (lines ~241, 310, 312, 466) are known problems, not regressions. — 2026-11-15
+- **Test-suite problems flagged on PR #59, verified by reading 04211e5 [aa/port_viz] — 2026-12-24. FIXED on aa/port_viz
+  the same day: `using Xpress` moved to `test/psi_test_utils.jl`; `test_PSI.jl` load-type test uses the tracked RTS-GMLC
+  example system (PowerLoad => 3); `_unmodeled_component_types` keeps only `PSY.Device`/`PSY.Service` types. Default
+  suite without any Xpress module: 1427 pass, 4 broken (the known test_ordc.jl ones), 0 fail (job 20590222).**
+  **Correction to the Tests line above (2026-11-15):** after this fix the default suite no longer needs Xpress; only
+  `test_PSI_build_solve.jl` / `test_ordc_simulation.jl` do. Before the fix (as reviewed):
+  `using Xpress` in `test/includes.jl:18` makes every test need Xpress, even solver-free ones; `test_PSI.jl:139`
+  (default suite) reads `test/test_systems/sys_MD_year1.json`, which `.gitignore:27` excludes, so a fresh checkout
+  fails; `_unmodeled_component_types` (`test/psi_test_utils.jl:59`) compares all `get_existing_component_types`
+  (buses, areas, arcs too) with the template's device/service types, so the `isempty` checks in
+  `test_PSI_build_solve.jl:39,53` cannot pass on a full system (*hypothesis* from the code, not run).
 - Julia: `/home/aayad/.juliaup/bin/julia` (use the absolute path in batch scripts). — 2026-11-14
 - **Plotting:** system `python3` has numpy/pandas only via user site-packages (`python3 -I` hides them) and a broken
   matplotlib; use `/nopt/nlr/apps/kestrel-cpu/anaconda3/2025.12-2/bin/python`. — 2026-11-14
