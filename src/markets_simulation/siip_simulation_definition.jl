@@ -1966,7 +1966,7 @@ function create_simulation(sys_MD::PSY.System,
 
     @info "Recorded sienna energy prices"
 
-    @info "Any NaN in energy_price: $(any(isnan, energy_price))"
+    @info "Any NaN in energy prices (ED, UC, MD): $(any(isnan, energy_price_ed)), $(any(isnan, energy_price_uc)), $(any(isnan, energy_price_md))"
     replace!(energy_price_ed, NaN => 0.0)
     replace!(energy_price_uc, NaN => 0.0)
     replace!(energy_price_md, NaN => 0.0)
