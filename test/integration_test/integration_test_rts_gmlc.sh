@@ -37,6 +37,8 @@ RUN_ARGS=${RUN_ARGS:-}
 
 # ---- Environment setup: add the commands your system needs here ---------------------------------
 # For example: module loads (Julia, solver), JULIA_DEPOT_PATH, solver license variables.
+# The Xpress library is the one loaded here (tested: xpressmp/9.8.1); the run logs its version at start.
+#   module load xpressmp/9.8.1
 
 
 

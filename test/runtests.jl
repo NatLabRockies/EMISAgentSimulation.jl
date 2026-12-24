@@ -30,6 +30,7 @@ const SELF_CONTAINED_TEST_FILES = [
     "test_constructed_systems_generator.jl",
     "test_reserve_requirement_units.jl",
     "test_zone_consistency.jl",
+    "test_tangentmiqp.jl",
 ]
 
 # Require the caller to have defined, before including this file:

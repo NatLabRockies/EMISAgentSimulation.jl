@@ -131,6 +131,7 @@ export retire_old!
 export retire_unprofitable!
 export run_agent_simulation
 export start_construction!
+export TangentMIQP
 
 # Export Utility functions
 export calculate_operating_profit
@@ -366,6 +367,9 @@ const EMIS_TIMER = TimerOutput()
 
 ################################################################################
 # Includes
+
+# MIQP optimizer wrapper (solver-independent; see the file header)
+include("solvers/TangentMIQP.jl")
 
 # Include all structs:
 include("structs/products/Product.jl")
