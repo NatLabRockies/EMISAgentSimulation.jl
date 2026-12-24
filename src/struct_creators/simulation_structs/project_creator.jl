@@ -895,10 +895,10 @@ function create_tech_type(name::String,
         ), # storage_capacity
         storage_level_limits, # storage_level_limits
         initial_storage_capacity_level, # initial_storage_capacity_level \in (0, 1)
-        rating, # rating
+        rating * device_base_power, # rating (MW, as for option batteries)
         initial_storage_capacity_level * storage_capacity_mwh, # soc
         efficiency, # efficiency
-        name, # bus
+        deepcopy(PSY.get_name(bus)), # bus
         projectdata["Zone"], # zone
         FOR,
         MTTR,

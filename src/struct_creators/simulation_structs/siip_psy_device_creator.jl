@@ -168,15 +168,15 @@ function create_PSY_generator(gen::BatteryEMIS{<: BuildPhase}, sys::PSY.System)
         storage_capacity[:max], # storage capacity MWh
         storage_level_limits, # state of charge limits
         initial_storage_capacity_level, # initial state of charge
-        rating, # rating
+        rating / base_power, # rating
         maxcap / base_power, # active power
         (
-            min = input_active_power_limits[:min],
-            max = input_active_power_limits[:max],
+            min = input_active_power_limits[:min] / base_power,
+            max = input_active_power_limits[:max] / base_power,
         ), # input active power limits
         (
-            min = output_active_power_limits[:min],
-            max = output_active_power_limits[:max],
+            min = output_active_power_limits[:min] / base_power,
+            max = output_active_power_limits[:max] / base_power,
         ), # output active power limits
         efficiency, # in/out efficiency
         1.0,             # reactive power
