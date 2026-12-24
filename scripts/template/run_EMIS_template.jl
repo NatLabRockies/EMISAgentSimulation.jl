@@ -1,4 +1,6 @@
 using Xpress
+using HiGHS
+using Gurobi
 using JuMP
 using EMISAgentSimulation
 using Dates
@@ -30,6 +32,8 @@ hpc = "--hpc" in ARGS
 pras_threads_index = findfirst(==( "--pras-threads"), ARGS)
 pras_threads = pras_threads_index === nothing ? 16 :
     parse(Int, ARGS[pras_threads_index + 1])
+solver_index = findfirst(==("--solver"), ARGS)
+solver_name = solver_index === nothing ? "HiGHS" : ARGS[solver_index + 1]
 
 simulation_settings = Dict(
     String(row["SETTING"]) => String(row["VALUE"])
@@ -60,24 +64,50 @@ if !run_checkpoint
     cp(system_timeseries_data_dir, timeseries_data_dir; force=true)
 end
 
-const Xpress_optimizer = JuMP.optimizer_with_attributes(
-    Xpress.Optimizer,
-    "MIPRELSTOP" => 1e-2,
-    "BARGAPSTOP" => 1e-4,
-    "BARDUALSTOP" => 1e-4,
-    "BARPRIMALSTOP" => 1e-4,
-    "MATRIXTOL" => 1e-8,
-    "BARORDER" => 1,
-    "CHOLESKYTOL" => 1e-20,
-    "CHOLESKYALG" => 1,
-    "BARTHREADS" => 8,
-    "SCALING" => 2,
-    "BARSTEPSTOP" => 1e-10,
-    "OUTPUTLOG" => 0,
-    "PRESOLVE" => 1,
-    "MAXTIME" => 7200,
-    "NUMERICALEMPHASIS" => 1,
-)
+const optimizer = if solver_name == "HiGHS"
+    JuMP.optimizer_with_attributes(
+        HiGHS.Optimizer,
+        "mip_rel_gap" => 1e-2,
+        "time_limit" => 7200.0,
+        "threads" => 8,
+        "presolve" => "on",
+        "output_flag" => false,
+    )
+elseif solver_name == "Gurobi"
+    # Each process builds its solvers from its own GRB_ENV (defined in the @everywhere block below),
+    # so a worker holds one Gurobi license session instead of one per solve.
+    JuMP.optimizer_with_attributes(
+        () -> Main.grb_optimizer(),
+        "MIPGap" => 1e-2,
+        "TimeLimit" => 7200.0,
+        "Threads" => 8,
+        "Presolve" => 1,
+        "OutputFlag" => 0,
+    )
+# Xpress is disabled by default. To re-enable: uncomment `using Xpress` above (both the
+# top-level import and the one in the @everywhere block below), then uncomment this branch.
+elseif solver_name == "Xpress"
+    JuMP.optimizer_with_attributes(
+        Xpress.Optimizer,
+        "MIPRELSTOP" => 1e-2,
+        "BARGAPSTOP" => 1e-4,
+        "BARDUALSTOP" => 1e-4,
+        "BARPRIMALSTOP" => 1e-4,
+        "MATRIXTOL" => 1e-8,
+        "BARORDER" => 1,
+        "CHOLESKYTOL" => 1e-20,
+        "CHOLESKYALG" => 1,
+        "BARTHREADS" => 8,
+        "SCALING" => 2,
+        "BARSTEPSTOP" => 1e-10,
+        "OUTPUTLOG" => 0,
+        "PRESOLVE" => 1,
+        "MAXTIME" => 7200,
+        "NUMERICALEMPHASIS" => 1,
+    )
+else
+    error("Unsupported --solver \"$(solver_name)\"; supported solvers: HiGHS, Gurobi (Xpress currently disabled)")
+end
 
 current_siip_sim = Any[1]
 siip_system = Any[]
@@ -98,7 +128,7 @@ if run_checkpoint && last_year > 0
     @info "Restoring simulation checkpoint from year $(last_year)"
     simulation = EAS.load_simulation(result_path, last_year)
     case = EAS.get_case(simulation)
-    EAS.set_solver!(case, Xpress_optimizer)
+    EAS.set_solver!(case, optimizer)
     EAS.load_sienna_systems!(simulation, result_path, last_year, simulation_settings, SCRATCH_DIR)
     current_year = last_year + 1
 else
@@ -110,7 +140,7 @@ else
         OUTAGE_FILEPATH,
         simulation_settings["time_series_data_dir"],
         markets_included,
-        Xpress_optimizer;
+        optimizer;
         simulation_settings=simulation_settings,
     )
     simulation = EAS.create_agent_simulation(case; results_dir=result_path)
@@ -123,7 +153,9 @@ pras_worker = EAS.create_pras_worker(hpc; n_threads=pras_threads)
 @everywhere begin
     using Pkg
     Pkg.activate($emis_project_dir)
-    using Xpress
+    using Xpress  # disabled by default; see the commented optimizer branch above to re-enable
+    using HiGHS
+    using Gurobi
     using EMISAgentSimulation
     const EAS = EMISAgentSimulation
     using Logging
@@ -131,6 +163,10 @@ pras_worker = EAS.create_pras_worker(hpc; n_threads=pras_threads)
     using JLD2
     using TimerOutputs
     global_logger(ConsoleLogger(stderr, Logging.Info))
+
+    # One Gurobi environment per process, reused by every solve (see the Gurobi optimizer branch above).
+    const GRB_ENV = $solver_name == "Gurobi" ? Gurobi.Env() : nothing
+    grb_optimizer() = Gurobi.Optimizer(GRB_ENV)
 end
 
 @everywhere [pras_worker] ENV["SIIP_TIME_SERIES_DIRECTORY"] = $SCRATCH_DIR

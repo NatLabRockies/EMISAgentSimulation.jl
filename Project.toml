@@ -1,13 +1,7 @@
 name = "EMISAgentSimulation"
 uuid = "31190161-dc2b-4b0d-b10a-53550de1824a"
 version = "0.2.0"
-authors = [
-    "Bethany Frew <bethany.frew@nlr.gov>",
-    "Purboday Ghosh <purboday.ghosh@nlr.gov>",
-    "Abdelrahman Ayad <abdelrahman.ayad@nlr.gov>",
-    "Muhammad Bashar Anwar",
-    "Nongchao Guo"
-    ]
+authors = ["Bethany Frew <bethany.frew@nlr.gov>", "Purboday Ghosh <purboday.ghosh@nlr.gov>", "Abdelrahman Ayad <abdelrahman.ayad@nlr.gov>", "Muhammad Bashar Anwar", "Nongchao Guo"]
 
 [deps]
 AxisArrays = "39de3d68-74b9-583c-8d2d-e117c070f3a9"
@@ -21,6 +15,8 @@ Distributed = "8ba89e20-285c-5b6f-9357-94700520ee1b"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 FileIO = "5789e2e9-d7fb-5bc7-8068-2c6fae9b9549"
 GLPK = "60bf3e95-4087-53dc-ae20-288a0d20c6a6"
+Gurobi = "2e9cd046-0924-5485-92f1-d5272153d98b"
+Gurobi_jll = "c018c7e6-a5b0-4aea-8f80-9c1ef9991411"
 HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
 HiGHS = "87dc4568-4c63-4d18-b0c0-bb2238e4078b"
 HydroPowerSimulations = "fc1677e0-6ad7-4515-bf3a-bd6bf20a0b1b"
@@ -50,6 +46,9 @@ Xpress = "9e70acf3-d6c9-5be6-b5bd-4e2c73e3e054"
 
 [compat]
 DataFrames = "1"
+Gurobi = "1.10.0"
+Gurobi_jll = "13.0.3"
+HDF5 = "0.17.3"
 HydroPowerSimulations = "~0.18"
 InfrastructureSystems = "^3.5"
 JuMP = "1"
@@ -60,5 +59,4 @@ PowerSystems = "5"
 SiennaPRASInterface = "1.1.0"
 StorageSystemsSimulations = "~0.19"
 TimeSeries = "0.25"
-HDF5 = "0.17.3"
 TimerOutputs = "0.5.29"
