@@ -60,8 +60,10 @@ if !run_checkpoint
     cp(system_timeseries_data_dir, timeseries_data_dir; force=true)
 end
 
-# Xpress library actually loaded (set by the environment, e.g. `module load xpressmp/9.8.1`; tested with 9.8.1)
-@info "Xpress library version $(Xpress.get_version())"
+# Xpress actually loaded (set by the environment, e.g. `module load xpressmp/9.8.1`; tested with 9.8.1). get_version()
+# is the optimizer library version (e.g. 46.1.x in the Xpress 9.8 release), not the release number; the install
+# directory usually names the release.
+@info "Xpress optimizer library $(Xpress.get_version()), install directory XPRESSDIR = $(get(ENV, "XPRESSDIR", "(not set)"))"
 
 # TangentMIQP (EAS.TangentMIQP): UC/ED MIQPs with quadratic costs are solved through a tangent-relaxation MILP, then the
 # warm-started MIQP if needed; all other problems (LPs, CEM, PSI dual re-solves) go to Xpress unchanged. Same gap

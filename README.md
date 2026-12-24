@@ -76,7 +76,8 @@ and setup steps. A starter template is available in
 
 The run template [scripts/template/run_EMIS_template.jl](scripts/template/run_EMIS_template.jl) uses FICO Xpress
 through Xpress.jl. The Xpress library comes from your environment (for example `module load xpressmp/9.8.1`
-on an HPC system), not from this package. The template logs the version it loaded at the start of a run.
+on an HPC system), not from this package. At the start of a run the template logs the optimizer library version
+(46.1.x for Xpress 9.8; this is not the release number) and the install directory (`XPRESSDIR`).
 EMIS was tested with Xpress 9.8.1 and 9.2.5.
 
 By default the template wraps Xpress in `EMISAgentSimulation.TangentMIQP`
