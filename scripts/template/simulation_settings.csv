@@ -18,6 +18,8 @@ ordc_curved,FALSE,,Whether to use a curved ORDC
 ordc_unavailability_method,Convolution,,Generator unavailability methodology
 reserve_penalty,Mid,,Reserve penalty setting
 static_capacity_market,FALSE,,Whether the capacity demand curve is static
+seasonal_capacity_market,FALSE,,Clear one capacity market per season in markets_data/capacity_seasons.csv (missing file = annual)
+capacity_value_split,share,,Split of annual capacity value across seasons: share (capacity_seasons.csv value_share) or eue (PRAS seasonal EUE; needs ELCC/EFC)
 irm_scalar,1,,IRM scalar
 accreditation_methodology,TopNetLoad,,Capacity accreditation methodology
 accreditation_metric,EUE,,Resource adequacy metric
