@@ -46,5 +46,16 @@ const OBJ_SCALE = 1 # Scale factor to convert objective function values from $ t
 # Reading and writing data
 const SCHEMA_VERSION = 1
 
+# Common input path/file constants
+const MARKETS_DATA_DIRNAME = "markets_data"
+const CAPACITY_SEASONS_FILENAME = "capacity_seasons.csv"
+
 # Capacity credit scalar file name (located at markets_data/derating_data/{scenario}/)
 const CC_SCALAR_FILENAME = "cc_scalar.csv"
+
+# Seasonal capacity value split (CaseDefinition.capacity_value_split)
+const CAPACITY_VALUE_SPLITS = ("share", "eue")
+# File (per scenario, next to derating_dict.csv) holding the PRAS seasonal EUE shares
+const SEASON_VALUE_SHARE_FILE = "season_value_share.csv"
+# Below this total EUE (MWh) in the delivery year, seasonal EUE shares are treated as undefined
+const SEASON_EUE_MIN_MWH = 1e-6
