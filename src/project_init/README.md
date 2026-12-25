@@ -29,7 +29,11 @@ contain only files the user provides or edits.
 These files must be in the copied input folder:
 
   - `project_spec.csv`: paths, investors, and generated directory names
-  - `zones.csv`: EMIS zones and load-column names
+  - `zones.csv`: one row per zone, in the format of
+    `config/ercot_est/system_config/zones.csv`: `zone_id` `N`, `zone_name` `zone_N`,
+    `area_name` (the PSY `Area` whose buses form the zone), `load_column` `load_zone_N`.
+    Every PSY area must appear once; project `Zone` values and zone-keyed market files use
+    `zone_N`. Load csv headers may be any of a zone's `zone_id`, `area_name` or `load_column`
   - `unit_type_aliases.csv` (optional): `source_unit_type,unit_type` rows mapping unit-type
     names used in a system's `gen.csv` (e.g. legacy RTS/NTP names such as `NG-CT`, `HYDRO`)
     to `technologies.csv` unit types. Names already in `technologies.csv` need no row; any
