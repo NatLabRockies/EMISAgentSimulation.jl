@@ -149,3 +149,12 @@ existing capacity (`market_project_creator.jl:299`); non-ORDC reserve scaling by
   22:53:00. The surviving runs were fine and all 249 files opened cleanly afterwards (h5py + json). Once every year is
   built, later cases only read. **Start one case first and the rest only after its log shows the PRAS system built**
   (~1 h for 15 years x 3 scenarios), or pre-build. — 2026-12-05
+- **Seasonal capacity market (`aa/dev_seasonal` 3dbfbd3 / `aa/cap_markets`): a missing `capacity_seasons.csv` silently
+  gives one annual market even with `seasonal_capacity_market = TRUE`.** `load_season_months` (`src/utils/general.jl`
+  ~329) returns `Dict("annual" => 1:12)` when `<data_dir>/markets_data/capacity_seasons.csv` is not a file, and
+  `is_annual_only_seasons` then forces annual mode; no warning. `Capacity.csv` and `derating_dict.csv` may omit the
+  `season` column (every season then uses the first row). — 2026-12-25
+- **ELCC accreditation is very slow when the system is far above the RA target** (*hypothesis* for the cause: the
+  RA-adjust loop removes one unit per PRAS run). RTS 2-year seasonal `eue`+ELCC test (job 19786619,
+  `working_space/test_runs/seasonal_eue_rts_2yr`) hit its 2-day limit in iteration year 1 after 49 "Removing <unit>
+  ... to meet scarcity targets" steps, each followed by a full PRAS assessment, with LOLE/NEUE still 0. — 2026-12-25
