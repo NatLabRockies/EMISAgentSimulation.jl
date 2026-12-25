@@ -131,11 +131,12 @@ Seasonal variant: builds the demand curve from an already-selected parameter row
 Seasonal inputs:
 - `system_peak_load`: the peak load of this season (`resolve_seasonal_peak_loads`).
   It sets the quantity axis (reliability requirement and breakpoints).
-- `season_share` (keyword, default 1.0): this season's share of the year in days
-  (`season_share(months)`). It scales the price axis: Net/Gross CONE are given per
-  day, so a season's CONE is per-day CONE x 365 x `season_share`, i.e. per-day CONE x
-  days in the season. Without it, each season would be priced at a full year of CONE,
-  and revenue summed over seasons would be about N times the annual case.
+- `season_share` (keyword, default 1.0): this season's share of the annual capacity
+  value (`load_season_value_shares`: the user's value_share, day shares if none, or the
+  PRAS seasonal EUE share). It scales the price axis: Net/Gross CONE are given per day,
+  so a season's CONE is per-day CONE x 365 x `season_share`. Shares sum to 1 over the
+  seasons, so seasonal CONE adds up to one year's. A share of 0 gives an all-zero price
+  curve (that season carries no capacity value).
 
 With `season_share = 1.0` (annual mode) the curve is exactly the pre-seasonal one.
 """
@@ -145,7 +146,7 @@ function create_capacity_demand_curve(capacity_demand_params::DataFrames.DataFra
     delta_irm::Float64,
     capacity_mkt_bool::Bool;
     season_share::Float64 = 1.0)
-    @assert 0.0 < season_share <= 1.0 "season_share must be in (0, 1], got $season_share"
+    @assert 0.0 <= season_share <= 1.0 "season_share must be in [0, 1], got $season_share"
 
     eford = capacity_demand_params["EFORd"] # Equivalent demand forced outage rate
     base_irm = capacity_demand_params["IRM"] # Installed Reserve Margin

@@ -702,7 +702,7 @@ function calculate_derating_factors(
     base_sys = sys_PRAS
 
     # create adjusted base system (by iteratively adding or removing generators) such that it meets the RA targets
-    adjusted_base_system = create_base_system(sys_PRAS,
+    adjusted_base_system, base_shortfall = create_base_system(sys_PRAS,
         active_projects,
         capacity_forward_years,
         scenario,
@@ -716,6 +716,28 @@ function calculate_derating_factors(
     )
 
     @info "Created base system for derating factor calculation"
+
+    # capacity_value_split = "eue": split the annual capacity value across seasons by each
+    # season's share of expected unserved energy in the delivery year, measured on this
+    # base system (at the RA criterion). Written next to derating_dict.csv and read by
+    # load_season_value_shares for the CEM and the realized clearing.
+    if seasonal_mode && get_capacity_value_split(get_case(simulation)) == "eue"
+        shares = isnothing(base_shortfall) ? nothing :
+                 seasonal_eue_shares(
+            base_shortfall.shortfall_mean,
+            season_months,
+            seasons,
+            capacity_market_year,
+        )
+        if isnothing(shares)
+            @warn "Seasonal EUE shares undefined for $(scenario), year $(iteration_year) " *
+                  "(no unserved energy at the RA criterion); keeping the previous " *
+                  "$(SEASON_VALUE_SHARE_FILE) if any, else capacity_seasons.csv value shares."
+        else
+            file = write_season_value_shares(simulation_dir, scenario, shares)
+            @info "Seasonal EUE value shares for $(scenario), year $(iteration_year): $(shares) -> $(file)"
+        end
+    end
 
     # create "Base" PRAS system to be used for calculation of ELCC or EFC.
     base_pras_system = make_pras_system_spi(

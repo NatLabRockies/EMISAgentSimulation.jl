@@ -701,6 +701,34 @@ end
         end
     end
 
+    @testset "load_case_definition: capacity_value_split round-trips; missing defaults to share" begin
+        case_root = mktempdir()
+        mkpath(joinpath(case_root, "Homogeneous"))
+        case = CaseDefinition(
+            "split_case", case_root, case_root, case_root, case_root, case_root,
+            EMISAgentSimulation.JuMP.optimizer_with_attributes(EMISAgentSimulation.HiGHS.Optimizer);
+            seasonal_capacity_market = true,
+            capacity_value_split = "eue",
+            accreditation_methodology = "ELCC",
+        )
+        tmpfile = tempname() * ".h5"
+        try
+            h5open(tmpfile, "w") do f
+                g = HDF5.create_group(f, "case")
+                EMISAgentSimulation.save_case_definition!(g, case)
+                @test EMISAgentSimulation.get_capacity_value_split(
+                    EMISAgentSimulation.load_case_definition(g)) == "eue"
+                # Checkpoints written before the setting existed split by days, which
+                # "share" reproduces when capacity_seasons.csv has no value_share column.
+                HDF5.delete_object(g, "capacity_value_split")
+                @test EMISAgentSimulation.get_capacity_value_split(
+                    EMISAgentSimulation.load_case_definition(g)) == "share"
+            end
+        finally
+            isfile(tmpfile) && rm(tmpfile)
+        end
+    end
+
     @testset "load_market_prices capacity_price: legacy flat scenario->AxisArray -> annual" begin
         tmpfile = tempname() * ".h5"
         try

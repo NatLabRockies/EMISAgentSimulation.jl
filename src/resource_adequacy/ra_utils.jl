@@ -635,6 +635,15 @@ function update_delta_irm!(initial_system::PSY.System,
     return resource_adequacy
 end
 
+"""
+Builds the capacity-market PRAS base system for ELCC/EFC accreditation by adding CTs
+(if the system misses the RA targets) or removing CTs/CCs (until it first fails them),
+so the system sits at the RA criterion.
+
+Returns `(capacity_market_system, shortfall)`, where `shortfall` is the PRAS
+`ShortfallResult` of the final system (`nothing` if there are no RA targets). Its hourly
+unserved energy gives the seasonal EUE shares for `capacity_value_split = "eue"`.
+"""
 function create_base_system(initial_system::PSY.System,
     active_projects::Vector{Project},
     capacity_forward_years::Int64,
@@ -677,6 +686,7 @@ function create_base_system(initial_system::PSY.System,
     CC_generators = get_generators("CC", all_capacity_market_projects)
     append!(removeable_projects, CC_generators)
 
+    shortfall = nothing
     @time begin
         if !isempty(ra_targets)
             ra_metrics, shortfall = calculate_RA_metrics(
@@ -802,5 +812,5 @@ function create_base_system(initial_system::PSY.System,
         end
     end
 
-    return capacity_market_system
+    return capacity_market_system, shortfall
 end

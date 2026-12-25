@@ -55,6 +55,7 @@ function create_investor_predictions(investors::Vector{Investor},
     resource_adequacy::Dict{String, ResourceAdequacy},
     irm_scalar::Float64,
     seasonal_capacity_market::Bool,
+    capacity_value_split::String,
     solver::JuMP.MOI.OptimizerWithAttributes,
     parallelize_investors::Bool,
     parallelize_scenarios::Bool)
@@ -73,6 +74,7 @@ function create_investor_predictions(investors::Vector{Investor},
             resource_adequacy_pmap = Vector{Dict{String, ResourceAdequacy}}()
             irm_scalar_pmap = Float64[]
             seasonal_capacity_market_pmap = Bool[]
+            capacity_value_split_pmap = String[]
             rep_period_interval_pmap = Int64[]
             rep_hour_weight_pmap = Vector{Dict{String, Dict{Int64, Vector{Float64}}}}()
             avg_block_size_pmap = Vector{Int64}()
@@ -109,6 +111,7 @@ function create_investor_predictions(investors::Vector{Investor},
                     push!(resource_adequacy_pmap, resource_adequacy)
                     push!(irm_scalar_pmap, irm_scalar)
                     push!(seasonal_capacity_market_pmap, seasonal_capacity_market)
+                    push!(capacity_value_split_pmap, capacity_value_split)
                     push!(rep_hour_weight_pmap, rep_hour_weight)
                     push!(rep_period_interval_pmap, rep_period_interval)
                     push!(avg_block_size_pmap, avg_block_size)
@@ -131,6 +134,7 @@ function create_investor_predictions(investors::Vector{Investor},
                 resource_adequacy_pmap,
                 irm_scalar_pmap,
                 seasonal_capacity_market_pmap,
+                capacity_value_split_pmap,
                 expected_portfolio_pmap,
                 repeat([zones], num_tasks),
                 repeat([lines], num_tasks),
@@ -160,6 +164,7 @@ function create_investor_predictions(investors::Vector{Investor},
                 repeat([resource_adequacy], num_tasks),
                 repeat([irm_scalar], num_tasks),
                 repeat([seasonal_capacity_market], num_tasks),
+                repeat([capacity_value_split], num_tasks),
                 repeat([zones], num_tasks),
                 repeat([lines], num_tasks),
                 repeat([peak_load], num_tasks),
@@ -202,6 +207,7 @@ function create_investor_predictions(investors::Vector{Investor},
                     repeat([resource_adequacy], num_scenarios),
                     repeat([irm_scalar], num_scenarios),
                     repeat([seasonal_capacity_market], num_scenarios),
+                    repeat([capacity_value_split], num_scenarios),
                     repeat([active_projects], num_scenarios),
                     repeat([zones], num_scenarios),
                     repeat([lines], num_scenarios),
@@ -233,6 +239,7 @@ function create_investor_predictions(investors::Vector{Investor},
                         resource_adequacy,
                         irm_scalar,
                         seasonal_capacity_market,
+                        capacity_value_split,
                         active_projects,
                         zones,
                         lines,

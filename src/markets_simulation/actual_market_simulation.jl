@@ -176,6 +176,15 @@ function create_realized_marketdata(simulation::AgentSimulation,
     season_months = load_season_months(seasons_file)
     seasonal_capacity_market = get_seasonal_capacity_market(get_case(simulation))
     seasons = resolve_capacity_seasons(season_months, seasonal_capacity_market)
+    # Share of the annual capacity value per season (1.0 in annual mode), shared with the
+    # CEM (cem_creator.jl) so expected and realized prices come from the same curves.
+    value_shares = load_season_value_shares(
+        simulation_dir,
+        pcm_scenario,
+        season_months,
+        seasons,
+        get_capacity_value_split(get_case(simulation)),
+    )
 
     # Index Capacity.csv rows by season (foreign key into capacity_seasons.csv).
     cap_params_by_season = index_capacity_params_by_season(capacity_mkt_params_all, seasons)
@@ -219,10 +228,11 @@ function create_realized_marketdata(simulation::AgentSimulation,
         )
 
         for season in seasons
-            # This season's share of the year in days (1.0 in annual mode). It scales
-            # both sides of the clearing so they are in the same $/MW-season units:
-            # the demand curve's CONE (create_capacity_demand_curve) and the offers below.
-            share = season_share(season_months_for(season_months, season))
+            # This season's share of the annual capacity value (capacity_value_split:
+            # value_share column of capacity_seasons.csv, day shares if absent, or PRAS
+            # seasonal EUE shares). It scales both sides of the clearing so they are in the
+            # same $/MW-season units: the demand curve's CONE and the offers below.
+            share = value_shares[season]
 
             # Build the season-specific supply curve.
             seasonal_supply_curve = Vector{Union{String, Float64}}[]
@@ -241,9 +251,11 @@ function create_realized_marketdata(simulation::AgentSimulation,
             # Offers ([3]) are annual $/MW-yr going-forward costs (total_profit.jl). Scale
             # this season's copy to $/MW-season; otherwise every resource would offer a
             # full year's cost into each season while demand is priced at the season's
-            # share of CONE. Scaling both curves by the same share leaves the cleared
-            # quantities unchanged and scales the clearing price by `share`. The bid
-            # stored on the Capacity product stays annual.
+            # share of CONE. A unit's offers over all seasons then add up to its annual
+            # cost. If shares do not follow where scarcity is (e.g. day shares when one
+            # season holds all the risk), units can clear below their annual cost and the
+            # realized prices diverge from the CEM. The bid stored on the Capacity product
+            # stays annual.
             if share != 1.0
                 for offer in seasonal_supply_curve
                     offer[3] *= share

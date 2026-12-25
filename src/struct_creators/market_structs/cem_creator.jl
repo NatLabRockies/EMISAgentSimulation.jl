@@ -12,6 +12,7 @@ function create_cem_mkt_clr_problem(investor_dir::String,
     resource_adequacy::Dict{String, ResourceAdequacy},
     irm_scalar::Float64,
     seasonal_capacity_market::Bool,
+    capacity_value_split::String,
     expected_portfolio::Vector{<: Project{<: BuildPhase}},
     zones::Vector{String},
     lines::Vector{ZonalLine},
@@ -231,6 +232,14 @@ function create_cem_mkt_clr_problem(investor_dir::String,
     season_months = load_season_months(get_capacity_seasons_file(sys_data_dir))
     seasons = resolve_capacity_seasons(season_months, seasonal_capacity_market)
     cap_params_by_season = index_capacity_params_by_season(capacity_mkt_params_all, seasons)
+    # Same per-season value shares as the realized clearing (actual_market_simulation.jl).
+    value_shares = load_season_value_shares(
+        sys_data_dir,
+        scenario_name,
+        season_months,
+        seasons,
+        capacity_value_split,
+    )
 
     introduction_year = capacity_mkt_params["introduction_year"]
     discontinuation_year = capacity_mkt_params["discontinuation_year"]
@@ -250,9 +259,10 @@ function create_cem_mkt_clr_problem(investor_dir::String,
         capacity_mkt_active = Bool(capacity_market_bool * capacity_active_years[p])
 
         # Each season's demand curve uses that season's own peak load (quantity axis)
-        # and its share of the year (price axis, see create_capacity_demand_curve).
+        # and its share of the annual capacity value (price axis, see
+        # create_capacity_demand_curve and load_season_value_shares).
         # Annual mode: season_peaks == Dict("annual" => system_peak_load) with no file
-        # read, and season_share == 1.0, so the curve is unchanged.
+        # read, and the share is 1.0, so the curve is unchanged.
         # Peaks come from the chronological load.csv, not the rep_load.csv read above:
         # representative days would understate the peak.
         season_peaks = resolve_seasonal_peak_loads(
@@ -270,7 +280,7 @@ function create_cem_mkt_clr_problem(investor_dir::String,
                 irm_scalar,
                 delta_irm,
                 capacity_mkt_active;
-                season_share = season_share(season_months_for(season_months, season)),
+                season_share = value_shares[season],
             ) for season in seasons)
 
         rec_markets[p] = RECMarket(

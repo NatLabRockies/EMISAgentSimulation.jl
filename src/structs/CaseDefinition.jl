@@ -33,6 +33,7 @@
         heterogeneity: Whether investors' heterogeneous financial characteristics and technology preferences are modeled.
         reserve_penalty: High, Mid or Low penalty prices for reserves
         static_capacity_market: Whether the capacity market demand curve is static or RA-informed
+        capacity_value_split: How the annual capacity value (CONE and offers) is split across capacity seasons. "share" (default): the value_share column of capacity_seasons.csv (day shares if absent); "eue": each season's share of PRAS expected unserved energy at the RA criterion (requires ELCC or EFC accreditation).
         irm_scalar: Scalar for installed reserve margin to be used for creating the capacity market demand curve.
         accreditation_methodology: RA metric used for ELCC and EFC accreditation methodology. Options: LOLE or EUE. Set to "Nothing" if accreditation methodology is TopNetLoad.
         accreditation_metric: Scalar used for modifying the derating factors of VRE and batteries. Range > 0.0
@@ -76,6 +77,7 @@ mutable struct CaseDefinition
     reserve_penalty::String
     static_capacity_market::Bool
     seasonal_capacity_market::Bool
+    capacity_value_split::String
     irm_scalar::Float64
     accreditation_methodology::String
     accreditation_metric::String
@@ -129,6 +131,7 @@ mutable struct CaseDefinition
         reserve_penalty,
         static_capacity_market,
         seasonal_capacity_market,
+        capacity_value_split,
         irm_scalar,
         accreditation_methodology,
         accreditation_metric,
@@ -172,6 +175,15 @@ mutable struct CaseDefinition
 
         @assert da_resolution >= rt_resolution
         @assert irm_scalar >= 0.0
+        capacity_value_split in CAPACITY_VALUE_SPLITS || throw(ArgumentError(
+            "capacity_value_split must be one of $(CAPACITY_VALUE_SPLITS), got \"$(capacity_value_split)\"",
+        ))
+        if capacity_value_split == "eue" && !(accreditation_methodology in ("ELCC", "EFC"))
+            throw(ArgumentError(
+                "capacity_value_split = \"eue\" needs PRAS accreditation (accreditation_methodology ELCC or EFC), " *
+                "got \"$(accreditation_methodology)\"",
+            ))
+        end
         #=
         if !(siip_market_clearing)
             @assert da_resolution == rt_resolution
@@ -206,6 +218,7 @@ mutable struct CaseDefinition
             reserve_penalty,
             static_capacity_market,
             seasonal_capacity_market,
+            capacity_value_split,
             irm_scalar,
             accreditation_methodology,
             accreditation_metric,
@@ -278,6 +291,9 @@ function CaseDefinition(name::String,
         seasonal_capacity_market = parsebool(
             get(simulation_settings, "seasonal_capacity_market", "false"),
         ),
+        capacity_value_split = lowercase(
+            strip(string(get(simulation_settings, "capacity_value_split", "share"))),
+        ),
         irm_scalar = parsefloat(simulation_settings["irm_scalar"]),
         accreditation_methodology = simulation_settings["accreditation_methodology"],
         accreditation_metric = simulation_settings["accreditation_metric"],
@@ -344,6 +360,7 @@ function CaseDefinition(name::String,
     reserve_penalty::String = "Mid",
     static_capacity_market::Bool = true,
     seasonal_capacity_market::Bool = false,
+    capacity_value_split::String = "share",
     irm_scalar::Float64 = 1.0,
     accreditation_methodology::String = "TopNetLoad",
     accreditation_metric::String = "None",
@@ -396,6 +413,7 @@ function CaseDefinition(name::String,
         reserve_penalty,
         static_capacity_market,
         seasonal_capacity_market,
+        capacity_value_split,
         irm_scalar,
         accreditation_methodology,
         accreditation_metric,
@@ -448,6 +466,7 @@ get_ordc_curved(case::CaseDefinition) = case.ordc_curved
 get_reserve_penalty(case::CaseDefinition) = case.reserve_penalty
 get_static_capacity_market(case::CaseDefinition) = case.static_capacity_market
 get_seasonal_capacity_market(case::CaseDefinition) = case.seasonal_capacity_market
+get_capacity_value_split(case::CaseDefinition) = case.capacity_value_split
 get_irm_scalar(case::CaseDefinition) = case.irm_scalar
 get_ordc_unavailability_method(case::CaseDefinition) = case.ordc_unavailability_method
 get_accreditation_methodology(case::CaseDefinition) = case.accreditation_methodology

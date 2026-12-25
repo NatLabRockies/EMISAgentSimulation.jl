@@ -1126,8 +1126,16 @@ end
             cone_params, 1000.0, 1.0, 0.0, true; season_share = 0.5)
         @test half.break_points == base.break_points
         @test half.price_points ≈ 0.5 .* base.price_points
-        @test_throws AssertionError EMIS.create_capacity_demand_curve(
+        # A season can carry no capacity value (value_share = 0): all-zero prices,
+        # same breakpoints. Shares outside [0, 1] are still rejected.
+        zero = EMIS.create_capacity_demand_curve(
             cone_params, 1000.0, 1.0, 0.0, true; season_share = 0.0)
+        @test zero.break_points == base.break_points
+        @test all(iszero, zero.price_points)
+        @test_throws AssertionError EMIS.create_capacity_demand_curve(
+            cone_params, 1000.0, 1.0, 0.0, true; season_share = -0.1)
+        @test_throws AssertionError EMIS.create_capacity_demand_curve(
+            cone_params, 1000.0, 1.0, 0.0, true; season_share = 1.1)
     end
 
     @testset "scaling demand and offers by the same share: same quantities, price x share" begin
@@ -1551,6 +1559,183 @@ end
             @test length(full.timestamps) == length(sys.timestamps)
             @test collect(full.timestamps) == collect(sys.timestamps)
         end
+    end
+end
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Seasonal capacity value split (CaseDefinition.capacity_value_split)
+#   "share" (default): value_share column of capacity_seasons.csv, day shares if absent
+#   "eue": PRAS seasonal EUE shares (season_value_share.csv written by the PRAS
+#          accreditation step), falling back to the "share" method
+# ─────────────────────────────────────────────────────────────────────────────
+
+@testset "Seasonal capacity value split" begin
+    sw_months = Dict("summer" => collect(5:9), "winter" => vcat(collect(1:4), collect(10:12)))
+    seasons = ["summer", "winter"]
+    day_shares = Dict(s => EMIS.season_share(sw_months[s]) for s in seasons)
+
+    # Writes {dir}/markets_data/capacity_seasons.csv; `shares` nothing -> no value_share column.
+    function write_seasons(dir; shares = nothing)
+        mkpath(joinpath(dir, "markets_data"))
+        df = DataFrame(name = ["summer", "winter"], months = ["May-Sep", "Oct-Apr"])
+        isnothing(shares) || (df.value_share = [shares["summer"], shares["winter"]])
+        CSV.write(EMIS.get_capacity_seasons_file(dir), df)
+        return dir
+    end
+
+    function case_with(; split = "share", accreditation = "TopNetLoad")
+        base_dir = mktempdir()
+        mkpath(joinpath(base_dir, "Homogeneous"))
+        return CaseDefinition(
+            "TestCase", base_dir, base_dir, base_dir, base_dir, base_dir,
+            JuMP.optimizer_with_attributes(GLPK.Optimizer);
+            seasonal_capacity_market = true,
+            capacity_value_split = split,
+            accreditation_methodology = accreditation,
+        )
+    end
+
+    @testset "CaseDefinition: default share, eue needs PRAS accreditation" begin
+        @test EMIS.get_capacity_value_split(make_case()) == "share"
+        @test EMIS.get_capacity_value_split(case_with(split = "eue", accreditation = "ELCC")) == "eue"
+        @test EMIS.get_capacity_value_split(case_with(split = "eue", accreditation = "EFC")) == "eue"
+        @test_throws ArgumentError case_with(split = "days")
+        @test_throws ArgumentError case_with(split = "eue", accreditation = "TopNetLoad")
+    end
+
+    @testset "share: value_share column is used as given" begin
+        mktempdir() do dir
+            write_seasons(dir; shares = Dict("summer" => 0.8, "winter" => 0.2))
+            @test EMIS.load_season_value_shares(dir, "scenario_1", sw_months, seasons, "share") ==
+                  Dict("summer" => 0.8, "winter" => 0.2)
+            # A season may carry the whole value.
+            write_seasons(dir; shares = Dict("summer" => 1.0, "winter" => 0.0))
+            @test EMIS.load_season_value_shares(dir, "scenario_1", sw_months, seasons, "share") ==
+                  Dict("summer" => 1.0, "winter" => 0.0)
+        end
+    end
+
+    @testset "share: no value_share column (or no file) falls back to day shares, with a warning" begin
+        mktempdir() do dir
+            write_seasons(dir)
+            shares = @test_logs (:warn, r"No value_share column") match_mode = :any EMIS.load_season_value_shares(
+                dir, "scenario_1", sw_months, seasons, "share")
+            @test shares["summer"] ≈ 153 / 365
+            @test shares["winter"] ≈ 212 / 365
+        end
+        mktempdir() do dir   # no capacity_seasons.csv at all
+            shares = EMIS.load_season_value_shares(dir, "scenario_1", sw_months, seasons, "share")
+            @test all(shares[s] ≈ day_shares[s] for s in seasons)
+        end
+    end
+
+    @testset "annual mode is always 1.0, whatever the method or file" begin
+        mktempdir() do dir
+            write_seasons(dir; shares = Dict("summer" => 0.8, "winter" => 0.2))
+            for split in ("share", "eue")
+                @test EMIS.load_season_value_shares(dir, "scenario_1", sw_months, ["annual"], split) ==
+                      Dict("annual" => 1.0)
+            end
+        end
+    end
+
+    @testset "invalid value shares are rejected" begin
+        mktempdir() do dir
+            write_seasons(dir; shares = Dict("summer" => 0.7, "winter" => 0.2))      # sums to 0.9
+            @test_throws ArgumentError EMIS.load_season_value_shares(
+                dir, "scenario_1", sw_months, seasons, "share")
+            write_seasons(dir; shares = Dict("summer" => 1.2, "winter" => -0.2))     # out of [0, 1]
+            @test_throws ArgumentError EMIS.load_season_value_shares(
+                dir, "scenario_1", sw_months, seasons, "share")
+            write_seasons(dir; shares = Dict("summer" => 0.8, "winter" => 0.2))
+            @test_throws ArgumentError EMIS.load_season_value_shares(              # season not in file
+                dir, "scenario_1", sw_months, ["summer", "spring"], "share")
+            @test_throws ArgumentError EMIS.load_season_value_shares(
+                dir, "scenario_1", sw_months, seasons, "days")
+        end
+    end
+
+    @testset "eue: reads the PRAS share file; falls back to capacity_seasons.csv without it" begin
+        mktempdir() do dir
+            write_seasons(dir; shares = Dict("summer" => 0.8, "winter" => 0.2))
+            # No PRAS file yet -> CSV value shares, with a warning.
+            shares = @test_logs (:warn, r"does not exist") match_mode = :any EMIS.load_season_value_shares(
+                dir, "scenario_1", sw_months, seasons, "eue")
+            @test shares == Dict("summer" => 0.8, "winter" => 0.2)
+
+            file = EMIS.write_season_value_shares(dir, "scenario_1", Dict("summer" => 0.95, "winter" => 0.05))
+            @test file == EMIS.season_value_share_file(dir, "scenario_1")
+            @test isfile(joinpath(dir, "markets_data", "derating_data", "scenario_1", "season_value_share.csv"))
+            loaded = EMIS.load_season_value_shares(dir, "scenario_1", sw_months, seasons, "eue")
+            @test loaded["summer"] ≈ 0.95
+            @test loaded["winter"] ≈ 0.05
+            # The "share" method ignores the PRAS file.
+            @test EMIS.load_season_value_shares(dir, "scenario_1", sw_months, seasons, "share") ==
+                  Dict("summer" => 0.8, "winter" => 0.2)
+            # Scenarios are kept apart.
+            @test EMIS.load_season_value_shares(dir, "scenario_2", sw_months, seasons, "eue") ==
+                  Dict("summer" => 0.8, "winter" => 0.2)
+        end
+    end
+
+    @testset "seasonal_eue_shares: delivery-year EUE split by season" begin
+        hours_per_year = EMIS.DEFAULT_HOURS_PER_YEAR
+        sf = zeros(2, 2 * hours_per_year)                       # 2 regions x 2 years of hours
+        summer_y1 = first(EMIS.season_hour_columns(sw_months["summer"], 2))
+        summer_y2 = first(filter(>(hours_per_year), EMIS.season_hour_columns(sw_months["summer"], 2)))
+        winter_y2 = first(filter(>(hours_per_year), EMIS.season_hour_columns(sw_months["winter"], 2)))
+        sf[1, summer_y2] = 6.0
+        sf[2, summer_y2] = 2.0          # regions are summed: summer year 2 = 8 MWh
+        sf[1, winter_y2] = 2.0          # winter year 2 = 2 MWh
+        sf[1, summer_y1] = 100.0        # year 1 only: must not leak into year 2
+
+        y2 = EMIS.seasonal_eue_shares(sf, sw_months, seasons, 2)
+        @test y2["summer"] ≈ 0.8
+        @test y2["winter"] ≈ 0.2
+        @test sum(values(y2)) ≈ 1.0
+        y1 = EMIS.seasonal_eue_shares(sf, sw_months, seasons, 1)
+        @test y1 == Dict("summer" => 1.0, "winter" => 0.0)
+        # No unserved energy in the delivery year -> undefined.
+        @test isnothing(EMIS.seasonal_eue_shares(zeros(2, 2 * hours_per_year), sw_months, seasons, 1))
+        # Delivery year beyond the PRAS horizon -> undefined, not an error.
+        @test isnothing(EMIS.seasonal_eue_shares(sf, sw_months, seasons, 3))
+    end
+
+    @testset "clearing with 0.8/0.2 shares: price x share, same quantities, revenue adds to annual" begin
+        # Mirrors the realized season loop: demand CONE and offers both scaled by the share.
+        solver = JuMP.optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false)
+        params = DataFrame(
+            "IRM" => [0.15], "EFORd" => [0.05], "IRM perc points" => ["-0.01;0.05"],
+            "Net CONE per day" => [300.0], "Net CONE perc points" => ["1.5;0.75"],
+            "Gross CONE per day" => [500.0], "Max Clear" => [1.5])[1, :]
+        offers() = Vector{Union{String, Float64}}[
+            ["a", 600.0, 20000.0, 1.0], ["b", 500.0, 60000.0, 0.9], ["c", 400.0, 150000.0, 0.8]]
+        clear(share) = begin
+            o = offers()
+            for offer in o
+                offer[3] *= share
+            end
+            demand = EMIS.create_capacity_demand_curve(params, 1000.0, 1.0, 0.0, true; season_share = share)
+            EMIS.capacity_market_clearing(demand, o, solver)
+        end
+
+        annual_price, annual_bids = clear(1.0)
+        @test annual_price[1] > 0
+        revenue(price, bids) = sum(price[1] * bids[o[1]] * o[2] * o[4] for o in offers())
+        seasonal_revenue = 0.0
+        for share in (0.8, 0.2)
+            price, bids = clear(share)
+            @test price[1] ≈ share * annual_price[1] rtol = 1e-5
+            for name in keys(annual_bids)
+                @test bids[name] ≈ annual_bids[name] atol = 1e-5
+            end
+            seasonal_revenue += revenue(price, bids)
+        end
+        @test seasonal_revenue ≈ revenue(annual_price, annual_bids) rtol = 1e-5
+
+        # A zero-share season pays nothing.
+        zero_price, _ = clear(0.0)
+        @test zero_price[1] ≈ 0.0 atol = 1e-6
     end
 end
 end # outer testset "Seasonal Capacity Markets — Phase 1-4"

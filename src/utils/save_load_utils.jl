@@ -84,6 +84,7 @@ function save_case_definition!(g::HDF5.Group, c::CaseDefinition)
     write(g, "reserve_penalty", get_reserve_penalty(c))
     write(g, "static_capacity_market", get_static_capacity_market(c))
     write(g, "seasonal_capacity_market", get_seasonal_capacity_market(c))
+    write(g, "capacity_value_split", get_capacity_value_split(c))
     write(g, "irm_scalar", get_irm_scalar(c))
     write(g, "accreditation_methodology", get_accreditation_methodology(c))
     write(g, "accreditation_metric", get_accreditation_metric(c))
@@ -141,6 +142,9 @@ function load_case_definition(g::HDF5.Group)
         read(g, "static_capacity_market"),
         # Checkpoints written before the seasonal feature don't have this field.
         haskey(g, "seasonal_capacity_market") ? read(g, "seasonal_capacity_market") : false,
+        # Checkpoints written before capacity_value_split existed used day shares,
+        # which "share" reproduces when capacity_seasons.csv has no value_share column.
+        haskey(g, "capacity_value_split") ? read(g, "capacity_value_split") : "share",
         read(g, "irm_scalar"),
         read(g, "accreditation_methodology"),
         read(g, "accreditation_metric"),
