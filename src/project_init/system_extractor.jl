@@ -561,6 +561,9 @@ function _project_row_value(defaults, unit_type, field, fallback)
     end
 end
 
+# Fixed by the PSY system itself, so a spec column cannot change them.
+const _NON_OVERRIDABLE_COLUMNS = ("GEN_UID", "Unit Type", "Size", "Zone", "Bus ID")
+
 """Value of an optional per-generator override column (e.g. `Online Year`) in an
 ownership input row, if the column is present and the row's value isn't blank/NA.
 Unlike most PROJECT_EXISTING_COLUMNS fields, some (Online Year) are true per-unit data
@@ -601,8 +604,11 @@ function extract_fleet(
     _require_columns(technologies, [:unit_type, :category], "technologies.csv")
     validate_psy_classification_mapping(mapping, technologies)
     default_lookup = _defaults_by_unit(defaults)
-    technology_lookup =
-        Dict(string(row.unit_type) => string(row.category) for row in eachrow(technologies))
+    technology_lookup = Dict(
+        string(row.unit_type) => string(row.category) for
+        row in eachrow(_general_technology_rows(technologies))
+    )
+    fuel_category_lookup = _fuel_category_lookup(technologies)
     devices = Dict(
         PSY.get_name(device) => device for device in vcat(
             _sorted_components(PSY.Generator, sys), _sorted_components(PSY.Storage, sys),
@@ -623,7 +629,11 @@ function extract_fleet(
         haskey(technology_lookup, unit_type) || error(
             "No technology configuration for $(unit_type)",
         )
-        category = technology_lookup[unit_type]
+        category = get(
+            fuel_category_lookup,
+            (unit_type, uppercase(_psy_mapping_key(device)[3])),
+            technology_lookup[unit_type],
+        )
         bus = PSY.get_bus(device)
         area = PSY.get_area(bus)
         # RenewableGen (wind/PV) has no active_power_limits field — PSY derives its max
@@ -671,14 +681,20 @@ function extract_fleet(
         elseif device isa PSY.ThermalGen
             operation_cost = PSY.get_operation_cost(device)
             row["Fuel"] = string(PSY.get_fuel(device))
-            row["Ramp Rate pu/Hr"] = something(PSY.get_ramp_limits(device), (up = 1.0,)).up
+            # PSY ramp is pu of system base per minute; EMIS wants a fraction of Pmax per hour.
+            ramp = PSY.get_ramp_limits(device)
+            row["Ramp Rate pu/Hr"] =
+                (ramp === nothing || limits.max <= 0) ? 1.0 : ramp.up * 60 / limits.max
             row["Min Up Time Hr"] = PSY.get_time_limits(device)
             operation_cost === nothing && push!(report, "$(name): heat-rate fallback used")
         end
-        # Genuinely per-unit fields (e.g. commissioning year) vary too widely across real
-        # fleets to fill from a technology-wide default; honor a user-supplied value first.
-        online_year = _ownership_override(owner_row, "Online Year")
-        online_year !== nothing && (row["Online Year"] = online_year)
+        # Per-unit fields (e.g. Online Year, HR_avg_0) vary too widely across real fleets
+        # for a technology-wide default; any column supplied in the spec file wins.
+        for column in PROJECT_EXISTING_COLUMNS
+            column in _NON_OVERRIDABLE_COLUMNS && continue
+            value = _ownership_override(owner_row, column)
+            value !== nothing && (row[column] = value)
+        end
         for column in PROJECT_EXISTING_COLUMNS
             row[column] == "NA" &&
                 (row[column] = _project_row_value(default_lookup, unit_type, column, "NA"))

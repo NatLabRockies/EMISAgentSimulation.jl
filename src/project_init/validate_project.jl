@@ -338,8 +338,9 @@ function _validate_system_market_files(
 end
 
 """
-For projects with a system file, check that each wind (WT) or solar (PVe) generator has a
-matching column in the day-ahead and real-time `WIND` or `PV` files. The simulation only
+For projects with a system file, check that each available wind (WT) or solar (PVe) generator has a
+matching column in the day-ahead and real-time `WIND` or `PV` files. Unavailable generators
+are ignored because they never run. The simulation only
 warns if a column is missing, so this check catches the problem earlier. Extra columns are
 allowed for proposed units. Skip this check if the time-series directory, project metadata,
 or `system_file` setting is missing. Keep the generator types in sync with
@@ -360,7 +361,8 @@ function _validate_psy_generator_names(
     generator_names(prime_mover) = [
         PSY.get_name(gen) for gen in
         PSY.get_components(
-            gen -> PSY.get_prime_mover_type(gen) == prime_mover,
+            gen ->
+                PSY.get_prime_mover_type(gen) == prime_mover && PSY.get_available(gen),
             PSY.Generator,
             sys,
         )
