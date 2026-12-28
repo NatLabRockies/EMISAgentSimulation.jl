@@ -83,10 +83,33 @@ function _build_zone_lookup(zone_names::Vector{String}, zones_df::DataFrames.Dat
     return lookup
 end
 
+"""
+Rows of `technologies.csv` that apply to every fuel. An optional `fuel` column gives a
+`unit_type` extra rows for units burning that PSY fuel (see `_fuel_category_lookup`);
+lookups keyed by `unit_type` alone must ignore those rows.
+"""
+function _general_technology_rows(df::DataFrames.DataFrame)
+    :fuel in propertynames(df) || return df
+    return df[[isempty(strip(_coerce_string(fuel))) for fuel in df.fuel], :]
+end
+
+"Category for each `(unit_type, FUEL)` pair given by the fuel-specific rows of `technologies.csv`."
+function _fuel_category_lookup(df::DataFrames.DataFrame)
+    lookup = Dict{Tuple{String, String}, String}()
+    :fuel in propertynames(df) || return lookup
+    for row in eachrow(df)
+        fuel = uppercase(strip(_coerce_string(row.fuel)))
+        isempty(fuel) && continue
+        lookup[(strip(_coerce_string(row.unit_type)), fuel)] =
+            strip(_coerce_string(row.category))
+    end
+    return lookup
+end
+
 function _build_technology_lookup(df::DataFrames.DataFrame)
     lookup = Dict{String, Dict{String, Any}}()
 
-    for row in eachrow(df)
+    for row in eachrow(_general_technology_rows(df))
         unit_type = _coerce_string(row[:unit_type])
         isempty(unit_type) && continue
         lookup[unit_type] = Dict(

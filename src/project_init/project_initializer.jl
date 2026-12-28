@@ -363,7 +363,7 @@ end
 
 function _technology_lookup(technologies::DataFrames.DataFrame)
     lookup = Dict{String, DataFrames.DataFrameRow}()
-    for row in eachrow(technologies)
+    for row in eachrow(_general_technology_rows(technologies))
         lookup[string(row.unit_type)] = row
     end
     return lookup

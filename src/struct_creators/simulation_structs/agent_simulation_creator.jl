@@ -481,12 +481,17 @@ end
 """
 This function creates the data directory for the simulated case.
 """
-function make_case_data_dir(case::CaseDefinition)
+function make_case_data_dir(case::CaseDefinition, template_name::String = "")
     case_dir = get_data_dir(case)
     if !isdir(case_dir) || isempty(readdir(case_dir))
-        projects_type = get_heterogeneity(case) ? "Heterogeneous" : "Homogeneous"
+        projects_type = if !isempty(template_name)
+            template_name
+        else
+            get_heterogeneity(case) ? "Heterogeneous" : "Homogeneous"
+        end
         @info "Copying system data for case $(get_name(case)) from $(get_base_dir(case)) to $case_dir: $projects_type"
         sys_data_dir = joinpath(get_base_dir(case), projects_type)
+        isdir(sys_data_dir) || error("Template folder not found: $(sys_data_dir)")
         cp(sys_data_dir, case_dir; force = true, follow_symlinks = true)
     end
 end
