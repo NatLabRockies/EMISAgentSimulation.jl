@@ -1116,7 +1116,7 @@ function _log_PRAS_sys_summary(sys::PSY.System, label::AbstractString)
                 collect(
                     PSY.get_components(
                         x -> PSY.get_prime_mover_type(x) in
-                             [PrimeMovers.PVe, PrimeMovers.WT, PrimeMovers.HY],
+                        [PrimeMovers.PVe, PrimeMovers.WT, PrimeMovers.HY],
                         PSY.Generator,
                         sys,
                     ),
