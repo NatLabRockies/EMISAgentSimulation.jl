@@ -417,6 +417,7 @@ function create_rts_sys(rts_dir::String,
             time_series_directory = scratch_dir,
             runchecks = runchecks,
         )
+        _log_PRAS_sys_summary(sys_PRAS[scenario], "scenario $(scenario), $(PRAS_filename)")
     end
 
     return sys_MDs,
@@ -1098,6 +1099,83 @@ function create_sys_w_updated_ts_ny(
     return
 end
 
+"""
+Logs what SiennaPRASInterface will read from a PRAS PSY system: year-1 load (peak, energy) and
+wind/solar/hydro capacity, as MW, and how many of their `max_active_power` series carry a
+scaling multiplier. SPI reads series without a multiplier as raw MW, so normalized data
+without one shows up as ~1 MW per device. The system's units setting is left unchanged.
+"""
+function _log_PRAS_sys_summary(sys::PSY.System, label::AbstractString)
+    units = PSY.get_units_base(sys)
+    PSY.set_units_base_system!(sys, PSY.IS.UnitSystem.NATURAL_UNITS)
+    try
+        groups = (
+            ("load", collect(PSY.get_components(PSY_LOADS, sys))),
+            (
+                "wind/solar/hydro",
+                collect(
+                    PSY.get_components(
+                        x -> PSY.get_prime_mover_type(x) in
+                             [PrimeMovers.PVe, PrimeMovers.WT, PrimeMovers.HY],
+                        PSY.Generator,
+                        sys,
+                    ),
+                ),
+            ),
+        )
+        lines = String[]
+        missing_multiplier = 0
+        for (kind, devices) in groups
+            total = zeros(Float64, DEFAULT_HOURS_PER_YEAR)
+            n_ts = 0
+            n_mult = 0
+            for d in devices
+                PSY.has_time_series(d, PSY.SingleTimeSeries, "max_active_power") || continue
+                ts = PSY.get_time_series(PSY.SingleTimeSeries, d, "max_active_power")
+                n_ts += 1
+                isnothing(PSY.IS.get_scaling_factor_multiplier(ts)) || (n_mult += 1)
+                # Values as SPI reads them: multiplied by the stored multiplier, if any
+                total .+= PSY.get_time_series_values(
+                    PSY.SingleTimeSeries,
+                    d,
+                    "max_active_power";
+                    len = DEFAULT_HOURS_PER_YEAR,
+                )
+            end
+            missing_multiplier += n_ts - n_mult
+            push!(
+                lines,
+                "  $(kind): $(length(devices)) devices, $(n_ts) max_active_power series " *
+                "($(n_mult) with scaling multiplier); year 1 peak $(round(maximum(total) / 1e3; digits = 1)) GW, " *
+                "mean $(round(sum(total) / DEFAULT_HOURS_PER_YEAR / 1e3; digits = 1)) GW, " *
+                "energy $(round(sum(total) / 1e6; digits = 1)) TWh",
+            )
+        end
+        thermal = sum(
+            (PSY.get_max_active_power(g) for g in PSY.get_components(PSY.ThermalGen, sys));
+            init = 0.0,
+        )
+        storage = sum(
+            (
+                PSY.get_output_active_power_limits(s).max for
+                s in PSY.get_components(PSY.Storage, sys)
+            );
+            init = 0.0,
+        )
+        push!(
+            lines,
+            "  thermal $(round(thermal / 1e3; digits = 1)) GW, storage discharge $(round(storage / 1e3; digits = 1)) GW",
+        )
+        @info "PRAS system summary ($(label)):\n" * join(lines, "\n")
+        if missing_multiplier > 0
+            @warn "$(missing_multiplier) load/wind/solar/hydro max_active_power series in the PRAS system have no scaling multiplier; SiennaPRASInterface reads them as raw MW ($(label))."
+        end
+    finally
+        PSY.set_units_base_system!(sys, units)
+    end
+    return
+end
+
 function create_PRAS_sys_json(
     sys_EDs::Vector{PSY.System},
     output_file::String,
@@ -1151,7 +1229,11 @@ function create_PRAS_sys_json(
             # dates = range(DateTime("2018-01-01T00:00:00"), step = sys_PRAS_res, length = length(timestep) + sys_PRAS_horizon - 1)
             dates = range(SIM_START_DATE; step = sys_PRAS_res, length = length(timestep))
             data = TS.TimeArray(dates, reconstruct_single_ts)
-            single_time_series = SingleTimeSeries("max_active_power", data)
+            single_time_series = SingleTimeSeries(
+                "max_active_power",
+                data;
+                scaling_factor_multiplier = get_max_active_power,
+            )
             add_time_series!(sys_PRAS, component_PRAS, single_time_series)
         end
     end
