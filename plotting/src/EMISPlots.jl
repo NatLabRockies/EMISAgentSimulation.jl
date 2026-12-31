@@ -17,7 +17,6 @@ using .CSVWorkbook: CSVWorkbook
 
 include("config.jl")
 include("io.jl")
-include("frames.jl")
 include("plots.jl")
 include("helpers.jl")
 include("price_generation.jl")

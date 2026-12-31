@@ -44,7 +44,7 @@ function plot_annual_cashflows(first_stage::Bool)
             df_plot = get_category_sheet(dfin)
             println("   -- Plotting annual cashflows: scenario=$scenario --")
             df_plot = df_plot[!, vcat(["Case", "Year"], all_costs_list, all_revs_list)]
-            df_plot = rename_cols(rename_cols(df_plot, cost_rename), rev_rename)
+            df_plot = rename_costs_revenues(df_plot)
             df_plot, _ = combine_startup_shutdown_columns(df_plot, map_color_npv)
             df_plot, colors = combine_operating_reserves_and_costs(df_plot)
             for n in names(df_plot)
@@ -53,7 +53,7 @@ function plot_annual_cashflows(first_stage::Bool)
             end
             push!(parts, copy(df_plot))
             select!(df_plot, Not("Case"))
-            npv = rowsum(df_plot, [n for n in names(df_plot) if n != "Year"])
+            npv = row_sums(df_plot, [n for n in names(df_plot) if n != "Year"])
             sorted_cols = vcat([n for n in color_names(map_color_cost) if n in names(df_plot)],
                                ["Operating Costs", "Operating Reserves"],
                                [n for n in color_names(map_color_rev) if n in names(df_plot)])
@@ -69,12 +69,12 @@ function plot_annual_cashflows(first_stage::Bool)
     first_stage && println("\n ------- Plotting Annual Cashflows by Tech ------ \n")
 
     println("\n   -- Plotting cumulative cashflows --   \n")
-    df_all = concat_frames(parts)
-    df_all[!, "Case"] = map_values(df_all.Case, scenario_map())
-    d = groupby_agg(df_all, ["Case"], :sum; numeric_only = false, sort = false)
+    df_all = reduce(vcat, parts; cols = :union)
+    df_all[!, "Case"] = get.(Ref(scenario_map()), df_all.Case, missing)
+    d = sum_by(df_all, ["Case"]; sort = false)
     select!(d, Not("Year"))
     d = d[!, vcat(["Case"], sorted_cols)]
-    npv = rowsum(d, sorted_cols)
+    npv = row_sums(d, sorted_cols)
     d = d[end:-1:1, :]
     plot_cumulative_cashflows(d, sorted_cols, sorted_colors, reverse(npv))
 end
@@ -101,22 +101,22 @@ function plot_annual_cashflows_by_tech(first_stage::Bool)
                 d[!, "tech"] = fill(tech_rename[tech], nrow(d))
                 push!(parts, d)
             end
-            df_all = concat_frames(parts)
+            df_all = reduce(vcat, parts; cols = :union)
             scen_name = scenario_name(scenario)
             df_all[!, "Case"] = fill(scen_name, nrow(df_all))
-            rest, new, _ = gas_rows(df_all, "Gas-CT", "Gas-T", ["Case", "year"])
-            df_all = concat_frames([rest, new])
+            rest, new, _ = sum_gas_ct_rows(df_all, "Gas-CT", "Gas-T", ["Case", "year"])
+            df_all = vcat(rest, new; cols = :union)
             for tech in unique(df_all.tech)
                 println("   -- Plotting annual cashflows by tech: scenario=$scenario, tech=$tech --")
                 df_plot = df_all[[x == tech for x in df_all.tech], :]
-                df_plot = groupby_agg(df_plot, ["Case", "year"], :sum)
+                df_plot = sum_by(df_plot, ["Case", "year"])
                 select!(df_plot, Not("period"))
-                df_plot = rename_cols(df_plot, Dict("reg_down" => "Reg_Down", "reg_up" => "Reg_Up",
-                                                    "sync" => "Synchronous", "primary" => "Primary", "gen" => "Energy",
-                                                    "uplift" => "Uplift"))
+                product_rename = Dict("reg_down" => "Reg_Down", "reg_up" => "Reg_Up", "sync" => "Synchronous",
+                                      "primary" => "Primary", "gen" => "Energy", "uplift" => "Uplift")
+                df_plot = rename(n -> get(product_rename, n, n), df_plot)
                 df_plot = df_plot[!, vcat(["year", "Case"], all_costs_list,
                                           [r for r in all_revs_list if r in names(df_plot)])]
-                df_plot = rename_cols(rename_cols(df_plot, cost_rename), rev_rename)
+                df_plot = rename_costs_revenues(df_plot)
                 df_plot = rename(df_plot, "year" => "Year")
                 df_plot, _ = combine_startup_shutdown_columns(df_plot, map_color_npv)
                 df_plot, colors = combine_operating_reserves_and_costs(df_plot)
@@ -125,7 +125,7 @@ function plot_annual_cashflows_by_tech(first_stage::Bool)
                     df_plot[!, n] = [ismissing(x) ? missing : x * (1 / 1e9) for x in df_plot[!, n]]
                 end
                 select!(df_plot, Not("Case"))
-                npv = rowsum(df_plot, [n for n in names(df_plot) if n != "Year"])
+                npv = row_sums(df_plot, [n for n in names(df_plot) if n != "Year"])
                 sorted_cols = vcat([n for n in color_names(map_color_cost) if n in names(df_plot)],
                                    ["Operating Costs", "Operating Reserves"],
                                    [n for n in color_names(map_color_rev) if n in names(df_plot)])

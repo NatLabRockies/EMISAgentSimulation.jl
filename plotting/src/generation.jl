@@ -9,9 +9,8 @@ function write_gen_output_by_type_year(scen_dir, ms)
     out = DataFrame()
     for (key, d) in sheets
         hours = names(d)[2:end]                      # drop the enumerated 'Year' column
-        s = [pdsum(Any[d[r, h] for h in hours]) for r in 1:nrow(d)]
-        dfk = DataFrame("Year" => collect(1:nrow(d)), key => promote_vcat([s]))
-        out = (nrow(out) == 0 && ncol(out) == 0) ? dfk : pd_merge(out, dfk, ["Year"]; how = :outer)
+        dfk = DataFrame("Year" => collect(1:nrow(d)), key => row_sums(d, hours))
+        out = (nrow(out) == 0 && ncol(out) == 0) ? dfk : sort!(outerjoin(out, dfk; on = "Year"), "Year")
     end
     select!(out, Not("Year"))
     CSV.write(joinpath(scen_dir, "gen_output_by_type_year_" * ms * ".csv"), out; missingstring = "")
@@ -32,9 +31,10 @@ function plot_generation()
             d = read_csv(res_dir)
             dfin = melt(join_years(Pair{String, Vector}[n => collect(d[!, n]) for n in names(d)]), ["Year"], "tech",
                         scenario)
-            df = (nrow(df) == 0 && ncol(df) == 0) ? dfin : pd_merge(df, dfin, ["Year", "tech"]; how = :inner)
+            df = (nrow(df) == 0 && ncol(df) == 0) ? dfin : innerjoin(df, dfin; on = ["Year", "tech"], matchmissing = :equal,
+                                                                      order = :left)
         end
-        df[!, "tech"] = replace_values(df.tech, tech_rename)
+        df[!, "tech"] = get.(Ref(tech_rename), df.tech, df.tech)
         df = df[[x !== "Gas-T" && !(x isa AbstractString && x == "Gas-T") for x in df.tech], :]
         smap = scenario_map()
         rename!(df, [i <= 2 ? n => n : n => get(smap, n, n) for (i, n) in enumerate(names(df))])
@@ -53,7 +53,7 @@ function plot_generation()
 
         println("\n   -- Plotting stacked generation results for all scenarios and year:  $GSw_year  --   \n")
         if GSw_year == 1
-            df = groupby_agg(df, ["tech"], :sum; numeric_only = false)
+            df = sum_by(df, ["tech"])
             df[!, "Year"] = fill("All", nrow(df))
             title_year = " Years (1-$(maximum(parse.(Int, c.all_years_list))))"
         else

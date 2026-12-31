@@ -58,12 +58,12 @@ function plot_npv_by_tech(first_stage::Bool)
         d[!, "tech"] = fill(tech_rename[tech], nrow(d))
         push!(parts, d); append!(idx, 0:nrow(d)-1)
     end
-    df_all = concat_frames(parts)
-    nrow(df_all) > 0 && (df_all[!, "Case"] = replace_values(df_all.Case, smap))
+    df_all = reduce(vcat, parts; cols = :union)
+    nrow(df_all) > 0 && (df_all[!, "Case"] = get.(Ref(smap), df_all.Case, df_all.Case))
 
     # sum gas-ct and gas-t into gas-ct, then reset_index() -> 'index' column
-    rest, new, mask = gas_rows(df_all, "Gas-CT", "Gas-T", ["Case"])
-    df_all = concat_frames([rest, new])
+    rest, new, mask = sum_gas_ct_rows(df_all, "Gas-CT", "Gas-T", ["Case"])
+    df_all = vcat(rest, new; cols = :union)
     insertcols!(df_all, 1, "index" => vcat(idx[.!mask], collect(0:nrow(new)-1)))
 
     # -- plot one technology at a time --
@@ -76,8 +76,8 @@ function plot_npv_by_tech(first_stage::Bool)
             println("No data available for $tech_name$stage_label.")
             continue
         end
-        df_plot = rename_cols(rename_cols(df_plot, cost_rename), rev_rename)
-        npv = rowsum(df_plot, [n for n in names(df_plot) if n != "Case"])
+        df_plot = rename_costs_revenues(df_plot)
+        npv = row_sums(df_plot, [n for n in names(df_plot) if n != "Case"])
         df_plot, ordered = combine_startup_shutdown_columns(df_plot, map_color_npv)
         if !first_stage
             sorted_cols = [n for n in color_names(map_color_npv) if n in names(df_plot)]
@@ -105,9 +105,9 @@ function plot_npv_by_tech(first_stage::Bool)
     # -- grouped results --
     println("\n   -- Plotting grouped results for all technologies$stage_label --   \n")
     g = DataFrame(Case = df_all.Case, tech = df_all.tech,
-                  NPV = rowsum(df_all, [n for n in names(df_all) if !(n in ("Case", "tech"))]))
-    g = groupby_agg(g, ["Case", "tech"], :sum; numeric_only = false)
-    techs, cases, M = pd_pivot(g, "tech", "Case", "NPV")
+                  NPV = row_sums(df_all, [n for n in names(df_all) if !(n in ("Case", "tech"))]))
+    g = sum_by(g, ["Case", "tech"])
+    techs, cases, M = pivot_sorted(g, "tech", "Case", "NPV")
     mf = mpl_figure(; suptitle = map_title_out[out] * title_suffix, xlabel = "Technology", ylabel = map_ylabel_out[out],
                     xtick_rotation = 30, tick_fontsize = 8)
     elems, labels = pd_bar!(mf, techs, cases, M)
@@ -117,13 +117,12 @@ function plot_npv_by_tech(first_stage::Bool)
     # -- stacked cumulative cashflows (the Python re-reads df_npv_by_tech.csv and drops 'index') --
     println("\n   -- Plotting cumulative cashflows --   \n")
     d = select(df_all, Not("index"))
-    d = groupby_agg(d, ["Case"], :sum; numeric_only = false, sort = false)
-    select!(d, Not("tech"))
-    d = rename_cols(rename_cols(d, cost_rename), rev_rename)
-    for n in numcols(d, ["Case"])
+    d = sum_by(d, ["Case"]; sort = false)        # numeric columns only: tech is not kept
+    d = rename_costs_revenues(d)
+    for n in numeric_names(d, ["Case"])
         d[!, n] = [ismissing(x) ? missing : x * (1 / 1e9) for x in d[!, n]]
     end
-    npv = rowsum(d, [n for n in names(d) if n != "Case"])
+    npv = row_sums(d, [n for n in names(d) if n != "Case"])
     d, _ = combine_startup_shutdown_columns(d, map_color_npv)
     d, colors = combine_operating_reserves_and_costs(d)
     sorted_cols = vcat([n for n in color_names(map_color_cost) if n in names(d)], ["Operating Costs", "Operating Reserves"],
@@ -166,9 +165,9 @@ function plot_npv_by_investor(first_stage::Bool)
             println("No data available for $inv_name$stage_label.")
             continue
         end
-        df_plot[!, "Case"] = replace_values(df_plot.Case, smap)
-        df_plot = rename_cols(rename_cols(df_plot, cost_rename), rev_rename)
-        npv = rowsum(df_plot, [n for n in names(df_plot) if n != "Case"])
+        df_plot[!, "Case"] = get.(Ref(smap), df_plot.Case, df_plot.Case)
+        df_plot = rename_costs_revenues(df_plot)
+        npv = row_sums(df_plot, [n for n in names(df_plot) if n != "Case"])
         df_plot, ordered = combine_startup_shutdown_columns(df_plot, map_color_npv)
         series = [n for n in names(df_plot) if n != "Case"]
         mf = mpl_figure(; suptitle = map_title_out[out] * title_suffix * ": " * inv_name, xlabel = map_ylabel_out[out],
@@ -182,7 +181,7 @@ function plot_npv_by_investor(first_stage::Bool)
         push!(parts, df_plot)
         last_plot = df_plot
     end
-    df_all = concat_frames(parts)
+    df_all = reduce(vcat, parts; cols = :union)
     # written with the Case index as first column
     to_csv(select(df_all, Not("Case")), table_path("df_npv_by_investor.csv"); index = df_all.Case,
            index_label = "Case")
@@ -190,9 +189,9 @@ function plot_npv_by_investor(first_stage::Bool)
     println("\n   -- Plotting grouped results for all investors$stage_label --   \n")
     df_all_original = copy(df_all)
     g = DataFrame(Case = df_all.Case, inv = df_all.inv,
-                  NPV = rowsum(df_all, [n for n in names(df_all) if !(n in ("Case", "inv"))]))
-    g = groupby_agg(g, ["Case", "inv"], :sum; numeric_only = false)
-    invs, cases, M = pd_pivot(g, "inv", "Case", "NPV")
+                  NPV = row_sums(df_all, [n for n in names(df_all) if !(n in ("Case", "inv"))]))
+    g = sum_by(g, ["Case", "inv"])
+    invs, cases, M = pivot_sorted(g, "inv", "Case", "NPV")
     mf = mpl_figure(; suptitle = map_title_out[out] * title_suffix, xlabel = "Investor", ylabel = map_ylabel_out[out],
                     xtick_rotation = 60, tick_fontsize = 8)
     elems, labels = pd_bar!(mf, invs, cases, M)
@@ -221,7 +220,7 @@ function plot_npv_grouped_stacked(d, all_cash, colors, out)
     pivot_inv = sort(unique(d.inv))                         # df_pivot index (sorted)
     ninv = length(investors)
     x_pos = [(i - 1) * (length(cases) * (bar_width + bar_spacing) + group_spacing) for i in 1:ninv]
-    rs = rowsum(d, all_cash)
+    rs = row_sums(d, all_cash)
     max_sum = isempty(rs) ? NaN : Float64(maximum(rs))
     # df_pivot[(col, case)]: one value per sorted investor (NaN where the pair is absent)
     function pv(col, case)
@@ -263,7 +262,7 @@ function plot_npv_grouped_stacked(d, all_cash, colors, out)
         leftmost = x_pos[i] + (j - 1) * (bar_width + bar_spacing)
         push!(case_ticks, leftmost); push!(case_labels, string(case))
         rows = [k for k in 1:nrow(d) if d.Case[k] == case && d.inv[k] == investor]
-        bar_sum = pdsum(Any[pdsum(Any[d[k, col] for k in rows]) for col in all_cash])
+        bar_sum = sum_skip(sum_skip(d[k, col] for k in rows) for col in all_cash)
         scatter!(ax, [leftmost], [Float64(bar_sum)]; color = :black, markersize = sqrt(40))
         hlines!(ax, [0.0]; color = :black, linewidth = 0.5)
     end
@@ -306,11 +305,11 @@ function plot_npv_by_product(first_stage::Bool)
                     continue
                 end
             end
-            dfin = promote_header(get_category_sheet(read_workbook(res_dir; sheet_name = nothing, header = nothing)))
+            dfin = first_row_as_header(get_category_sheet(read_workbook(res_dir; sheet_name = nothing, header = nothing)))
             if nrow(df) == 0 || ncol(df) == 0
                 df = dfin; index = collect(1:nrow(dfin))           # df[1:] keeps index 1..
             else
-                df = concat_frames([df, dfin]); index = collect(0:nrow(df)-1)
+                df = vcat(df, dfin; cols = :union); index = collect(0:nrow(df)-1)
             end
         end
     end
@@ -318,13 +317,13 @@ function plot_npv_by_product(first_stage::Bool)
         println("No data available for $result$stage_label.")
         return
     end
-    df[!, "Case"] = replace_values(df.Case, scenario_map())
-    df = rename_cols(df, rev_rename)
+    df[!, "Case"] = get.(Ref(scenario_map()), df.Case, df.Case)
+    df = rename(n -> get(rev_rename, n, n), df)
     sort_revs = vcat([n for n in names(df) if !(n in all_revs_list)], [n for n in all_revs_list if n in names(df)])
     df = df[!, sort_revs]
     to_csv(df, table_path("df_realized_revenues_by_product.csv"); index = index)
 
-    df = keep_nonzero(df)
+    df = keep_nonzero_columns(df)
     plot_colors = [lookup_color(map_color_rev, n) for n in names(df) if n in color_names(map_color_rev)]
     series = [n for n in names(df) if n != "Case"]
     mf = mpl_figure(; suptitle = map_title_out[result], xlabel = map_ylabel_out[result], ylabel = "Scenario",

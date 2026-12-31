@@ -15,7 +15,7 @@ function plot_resource_adequacy()
             for n in names(dfin)
                 any(ismissing, dfin[!, n]) && (dfin[!, n] = [ismissing(x) ? 0.0 : Float64(x) for x in dfin[!, n]])
             end
-            df = (nrow(df) == 0 && ncol(df) == 0) ? dfin : pd_merge(df, dfin, ["Year"]; how = :inner)
+            df = (nrow(df) == 0 && ncol(df) == 0) ? dfin : innerjoin(df, dfin; on = "Year", order = :left)
         end
         smap = scenario_map()
         rename!(df, [i == 1 ? n => n : n => get(smap, n, n) for (i, n) in enumerate(names(df))])

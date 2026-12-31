@@ -37,14 +37,14 @@ function stack_sheets(d::Sheets, keys_, label)
         p[!, label] = fill(k, nrow(p))
         push!(parts, p)
     end
-    return concat_frames(parts)
+    return reduce(vcat, parts; cols = :union)
 end
 
-"""Gas-CT + Gas-T -> one Gas-CT row per Case (other string columns concatenate, numbers add), then
-concat(...).reset_index(): an 'index' column with the previous index goes first."""
+"""Gas-CT + Gas-T -> one Gas-CT row per Case (numbers add, so Year and hour too; market_stage is left empty), as
+the Python; then an 'index' column first with each row's previous position (the Python's reset_index())."""
 function sum_gas_rows(df::DataFrame, ct, t)
-    rest, new, mask = gas_rows(df, ct, t, ["Case"])
-    out = concat_frames([rest, new])
+    rest, new, mask = sum_gas_ct_rows(df, ct, t, ["Case"])
+    out = vcat(rest, new; cols = :union)
     insertcols!(out, 1, "index" => vcat((0:nrow(df)-1)[.!mask], collect(0:nrow(new)-1)))
     return out
 end
@@ -78,24 +78,24 @@ function plot_zonal_price_and_generation()
         p = copy(get_sheet(df_out_price, reg)); p[!, "region"] = fill(reg, nrow(p))
         push!(price_parts, p)
     end
-    df_all_price = concat_frames(price_parts)
+    df_all_price = reduce(vcat, price_parts; cols = :union)
     price_index = df_all_price.__idx; select!(df_all_price, Not("__idx"))
     df_all_gen = stack_sheets(df_out_gen, sheet_names(dfin_gen), "tech")
     df_all_res = stack_sheets(df_out_res, sheet_names(dfin_res), "tech")
 
     # rename technologies w/ custom names; reserves get the '(res) ' tag
-    df_all_gen[!, "tech"] = map_values(df_all_gen.tech, tech_rename)
-    df_all_res[!, "tech"] = Any[ismissing(x) ? missing : GSw_res_tag * x for x in map_values(df_all_res.tech, tech_rename)]
+    df_all_gen[!, "tech"] = get.(Ref(tech_rename), df_all_gen.tech, missing)
+    df_all_res[!, "tech"] = [ismissing(x) ? missing : GSw_res_tag * x for x in get.(Ref(tech_rename), df_all_res.tech, missing)]
 
     df_all_gen = sum_gas_rows(df_all_gen, "Gas-CT", "Gas-T")
     df_all_res = sum_gas_rows(df_all_res, GSw_res_tag * "Gas-CT", GSw_res_tag * "Gas-T")
 
     smap = scenario_map()
     for d in (df_all_price, df_all_gen, df_all_res)
-        d[!, "Case"] = map_values(d.Case, smap)
-        d[!, "market_stage"] = map_values(d.market_stage, market_rename)
+        d[!, "Case"] = get.(Ref(smap), d.Case, missing)
+        d[!, "market_stage"] = get.(Ref(market_rename), d.market_stage, missing)
     end
-    df_all_genres = concat_frames([df_all_res, df_all_gen])
+    df_all_genres = vcat(df_all_res, df_all_gen; cols = :union)
 
     to_csv(df_all_price, table_path("df_all_price.csv"); index = price_index)
     to_csv(df_all_gen, table_path("df_all_gen.csv"))
@@ -103,10 +103,10 @@ function plot_zonal_price_and_generation()
     to_csv(df_all_genres, table_path("df_all_genres.csv"))
 
     # national values
-    df_all_price_nat = groupby_agg(df_all_price, ["Case", "Year", "hour", "market_stage"], :mean)
-    df_all_gen_nat = groupby_agg(df_all_gen, ["Case", "Year", "hour", "tech", "market_stage"], :sum)
-    df_all_res_nat = groupby_agg(df_all_res, ["Case", "Year", "hour", "tech", "market_stage"], :sum)
-    df_all_genres_nat = groupby_agg(df_all_genres, ["Case", "Year", "hour", "tech", "market_stage"], :sum)
+    df_all_price_nat = mean_by(df_all_price, ["Case", "Year", "hour", "market_stage"])
+    df_all_gen_nat = sum_by(df_all_gen, ["Case", "Year", "hour", "tech", "market_stage"])
+    df_all_res_nat = sum_by(df_all_res, ["Case", "Year", "hour", "tech", "market_stage"])
+    df_all_genres_nat = sum_by(df_all_genres, ["Case", "Year", "hour", "tech", "market_stage"])
     to_csv(df_all_price_nat, table_path("df_all_price_nat_dispatch.csv"))
     to_csv(df_all_gen_nat, table_path("df_all_gen_nat_dispatch.csv"))
     to_csv(df_all_res_nat, table_path("df_all_res_nat_dispatch.csv"))
@@ -124,7 +124,7 @@ function plot_zonal_price_and_generation()
                  "Combined Annual Generation and Reserves Procurement through " * ymax, true,
                  "generation_reserves_stacked", 5)]
     for (df_source, ylabel, suptitle_suffix, sort_techs, prefix, legend_fontsize) in variants
-        df_stacked = groupby_agg(df_source, ["Year", "Case", "tech", "market_stage"], :sum)
+        df_stacked = sum_by(df_source, ["Year", "Case", "tech", "market_stage"])
         for ms in markets_list
             ms_name = ms_name_of(ms)
             df_ms = df_stacked[[x == ms_name for x in df_stacked.market_stage], :]
@@ -156,9 +156,9 @@ function plot_price_spikes(df_all_price_nat, df_all_gen_nat, df_all_res_nat, df_
     c = cfg()
     println("\n   -- Plotting generation/reserves and prices 72 hours around the $GSw_prcgen_spikes highest price spikes --   \n")
     keys4 = ["Case", "Year", "hour", "market_stage"]
-    df_gen_plot = groupby_agg(df_all_gen_nat, keys4, :sum)
-    df_res_plot = groupby_agg(df_all_res_nat, keys4, :sum)
-    df_genres_plot = groupby_agg(df_all_genres_nat, keys4, :sum)
+    df_gen_plot = sum_by(df_all_gen_nat, keys4)
+    df_res_plot = sum_by(df_all_res_nat, keys4)
+    df_genres_plot = sum_by(df_all_genres_nat, keys4)
 
     # spikes in the baseline scenario; head() takes the first rows in table order (the sorted copy is unused)
     p = df_all_price_nat
@@ -170,8 +170,11 @@ function plot_price_spikes(df_all_price_nat, df_all_gen_nat, df_all_res_nat, df_
     to_csv(df_price_spikes, table_path("df_price_spikes.csv"); index = sel .- 1)
     df_price_spikes = select(df_price_spikes, Not("price"))
 
-    label_spikes(d) = sort!(fillna0!(pd_merge(d, df_price_spikes, ["Year", "hour"]; how = :left)),
-                            ["market_stage", "Case", "Year", "hour"])
+    # left join, then missing -> 0; makeunique: generation and reserves both carry the summed 'index' column
+    # (pandas named the pair index_x / index_y; these frames are only plotted)
+    left_fill0(l, r, on) = fill_missing0!(leftjoin(l, r; on = on, matchmissing = :equal, order = :left,
+                                                   makeunique = true))
+    label_spikes(d) = sort!(left_fill0(d, df_price_spikes, ["Year", "hour"]), ["market_stage", "Case", "Year", "hour"])
     df_price_plot = label_spikes(df_all_price_nat)
     df_gen_plot = label_spikes(df_gen_plot)
     df_res_plot = label_spikes(df_res_plot)
@@ -183,8 +186,8 @@ function plot_price_spikes(df_all_price_nat, df_all_gen_nat, df_all_res_nat, df_
         df_price_ms = df_price_plot[df_price_plot.market_stage .== ms_name, :]
         df_gen_ms = df_gen_plot[df_gen_plot.market_stage .== ms_name, :]
         df_res_ms = rename(df_res_plot[df_res_plot.market_stage .== ms_name, :], "gen" => "res")
-        df_plot_ms = fillna0!(pd_merge(df_gen_ms, df_res_ms, k5; how = :left))
-        df_plot_ms = fillna0!(pd_merge(df_plot_ms, df_price_ms, k5; how = :left))
+        df_plot_ms = left_fill0(df_gen_ms, df_res_ms, k5)
+        df_plot_ms = left_fill0(df_plot_ms, df_price_ms, k5)
         for year in c.all_years_list
             df_year = df_plot_ms[df_plot_ms.Year .== parse(Int, year), :]
             for scen in c.scenarios_list
@@ -230,12 +233,12 @@ function plot_price_spikes(df_all_price_nat, df_all_gen_nat, df_all_res_nat, df_
         ((df_all_gen_nat, GSw_prcgen_spikes_tech, "generation", "black", "spikes_batterygen_price"),
          (df_all_res_nat, GSw_res_tag * GSw_prcgen_spikes_tech, "reserves", "blue", "spikes_batteryres_price"))
         d = select(src[[x == tech for x in src.tech], :], Not("tech"))
-        d = sort!(fillna0!(pd_merge(d, df_price_spikes, ["Year", "hour"]; how = :left)), ["market_stage", "Case", "Year", "hour"])
+        d = sort!(left_fill0(d, df_price_spikes, ["Year", "hour"]), ["market_stage", "Case", "Year", "hour"])
         pick(df, case, msn) = df[(df.Case .== case) .& (df.market_stage .== msn), :]
-        base = fillna0!(pd_merge(pick(d, GSw_scen_spikes_base, GSw_ms_spikes_base),
-                                 pick(df_price_plot, GSw_scen_spikes_base, GSw_ms_spikes_base), k5; how = :left))
-        alt = fillna0!(pd_merge(pick(d, GSw_scen_spikes_scen, GSw_ms_spikes_scen),
-                                pick(df_price_plot, GSw_scen_spikes_scen, GSw_ms_spikes_scen), k5; how = :left))
+        base = left_fill0(pick(d, GSw_scen_spikes_base, GSw_ms_spikes_base),
+                          pick(df_price_plot, GSw_scen_spikes_base, GSw_ms_spikes_base), k5)
+        alt = left_fill0(pick(d, GSw_scen_spikes_scen, GSw_ms_spikes_scen),
+                         pick(df_price_plot, GSw_scen_spikes_scen, GSw_ms_spikes_scen), k5)
         for year in c.all_years_list
             println("   -- Checking for battery $print_label price spikes: year=$year --")
             by = base[base.Year .== parse(Int, year), :]
@@ -268,7 +271,7 @@ function plot_hourly(df_all_gen, df_all_res, df_all_genres, df_all_price_nat, df
           false, "hourly_generation_reserves_stacked", 5))
         println("\n   -- Plotting stacked $print_label in $GSw_year --   \n")
         if GSw_year == 1
-            df_stacked = groupby_agg(df_source, ["Case", "hour", "tech", "market_stage"], :sum)
+            df_stacked = sum_by(df_source, ["Case", "hour", "tech", "market_stage"])
             title_year = " (2021-2035)"
         else
             df_stacked = df_source[df_source.Year .== GSw_year, :]
@@ -297,8 +300,8 @@ function plot_hourly(df_all_gen, df_all_res, df_all_genres, df_all_price_nat, df
           "price_and_generation_reserves_by_hour"))
         println("\n   -- Plotting combined hourly $print_label results for each scenario for year $GSw_year --   \n")
         if GSw_year == 1
-            dv = groupby_agg(df_source, ["Case", "hour", "market_stage"], :sum); dv[!, "Year"] = fill("All", nrow(dv))
-            dp = groupby_agg(df_all_price_nat, ["Case", "hour", "market_stage"], :mean); dp[!, "Year"] = fill("All", nrow(dp))
+            dv = sum_by(df_source, ["Case", "hour", "market_stage"]); dv[!, "Year"] = fill("All", nrow(dv))
+            dp = mean_by(df_all_price_nat, ["Case", "hour", "market_stage"]); dp[!, "Year"] = fill("All", nrow(dp))
         else
             dv = df_source[df_source.Year .== GSw_year, :]
             dp = df_all_price_nat[df_all_price_nat.Year .== GSw_year, :]
@@ -310,10 +313,10 @@ function plot_hourly(df_all_gen, df_all_res, df_all_genres, df_all_price_nat, df
             for scen in c.scenarios_list
                 scen_name = scenario_name(scen)
                 println("   -- Plotting combined hourly $print_label: scenario=$scen_name, market_stage=$ms_name --")
-                v = groupby_agg(dvm[[x == scen_name for x in dvm.Case], :], ["Year", "Case", "hour", "market_stage"], :sum)
+                v = sum_by(dvm[[x == scen_name for x in dvm.Case], :], ["Year", "Case", "hour", "market_stage"])
                 pr = dpm[[x == scen_name for x in dpm.Case], :]
-                d = pd_merge(v, select(pr, ["Year", "Case", "hour", "market_stage", "price"]),
-                             ["Year", "Case", "hour", "market_stage"]; how = :left)
+                d = leftjoin(v, select(pr, ["Year", "Case", "hour", "market_stage", "price"]);
+                             on = ["Year", "Case", "hour", "market_stage"], matchmissing = :equal, order = :left)
                 save_twin_axis_plot([Dict(:x => d.hour, :y => d.gen, :label => ax1_bar_label)],
                                     [Dict(:x => d.hour, :y => d.price, :color => "k", :label => "Mean Wholesale Price [\$/MWh]")],
                                     ax1_ylabel, "Mean Wholesale Price [\$/MWh]", "Hours",
@@ -331,7 +334,7 @@ function plot_price_duration(df_all_price_nat)
     c = cfg()
     println("\n   ----- Formatting the price duration curve for year $GSw_year -----\n")
     if GSw_year == 1
-        d = groupby_agg(df_all_price_nat, ["Case", "hour", "market_stage"], :mean)
+        d = mean_by(df_all_price_nat, ["Case", "hour", "market_stage"])
         title_year = " Years (1-$(maximum(parse.(Int, c.all_years_list))))"
     else
         d = df_all_price_nat[df_all_price_nat.Year .== GSw_year, :]
@@ -342,7 +345,7 @@ function plot_price_duration(df_all_price_nat)
         ms_name = ms_name_of(ms)
         println("   -- Plotting price duration curve: market_stage=$ms_name --")
         dm = d[[x == ms_name for x in d.market_stage], :]
-        hours, cases, M = pd_pivot(dm, "hour", "Case", "price")
+        hours, cases, M = pivot_sorted(dm, "hour", "Case", "price")
         # each column sorted descending (NaN last); hour ascending
         for j in 1:size(M, 2)
             col = M[:, j]

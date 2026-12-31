@@ -66,6 +66,15 @@ function infer_column(vals::Vector{Any})
     return Any[v for v in vals]
 end
 
+"""A sheet read with header = nothing, with its first row as the column names (types re-inferred from the rest);
+the Python's `df.columns = df.iloc[0]; df = df[1:]`."""
+function first_row_as_header(df::DataFrame)
+    nrow(df) == 0 && return DataFrame()
+    hdr = [ismissing(df[1, j]) ? "nan" : string(df[1, j]) for j in 1:ncol(df)]
+    cols = [infer_column(Any[df[i, j] for i in 2:nrow(df)]) for j in 1:ncol(df)]
+    return DataFrame(cols, hdr; copycols = false, makeunique = true)
+end
+
 function read_workbook_sheet(csv_path::AbstractString, header)
     rows = CSVWorkbook._read_rows(csv_path)
     data = Vector{Vector{Any}}()

@@ -11,18 +11,10 @@ function join_years(cols::Vector{Pair{String, Vector}})
     return out
 end
 
-"""dfin.melt(id_vars=id_vars, var_name=var_name, value_name=value_name): column by column."""
-function melt(df::DataFrame, id_vars::Vector{String}, var_name::String, value_name::String)
-    vals = [n for n in names(df) if !(n in id_vars)]
-    nr = nrow(df)
-    out = DataFrame()
-    for id in id_vars
-        out[!, id] = repeat(df[!, id], length(vals))
-    end
-    out[!, var_name] = Any[v for v in vals for _ in 1:nr]
-    out[!, value_name] = isempty(vals) ? Float64[] : promote_vcat([df[!, v] for v in vals])
-    return out
-end
+"""Long form of a wide table: the id_vars, then var_name (the other column names), then value_name, column by
+column (the Python's dfin.melt)."""
+melt(df::DataFrame, id_vars::Vector{String}, var_name::String, value_name::String) =
+    stack(df, Not(id_vars), id_vars; variable_name = var_name, value_name = value_name, variable_eltype = String)
 
 function plot_capacity()
     c = cfg()
@@ -52,16 +44,17 @@ function plot_capacity()
             if nrow(df) == 0 && ncol(df) == 0
                 df = dfin; index = collect(0:nrow(df)-1)
             else
-                df = pd_merge(df, dfin, ["Year", "tech"]; how = :inner); index = collect(0:nrow(df)-1)
+                df = innerjoin(df, dfin; on = ["Year", "tech"], matchmissing = :equal, order = :left)
+                index = collect(0:nrow(df)-1)
             end
         end
         # rename technologies w/ custom names; Gas-T rows dropped (the Gas-CT 'sum' assigns Gas-CT rows to themselves)
-        df[!, "tech"] = replace_values(df.tech, tech_rename)
+        df[!, "tech"] = get.(Ref(tech_rename), df.tech, df.tech)
         keep = [x !== "Gas-T" && !(x isa AbstractString && x == "Gas-T") for x in df.tech]
         df = df[keep, :]; index = index[keep]
-        df = rename_cols(df, scenario_map())
+        df = rename(n -> get(scenario_map(), n, n), df)
         to_csv(df, table_path("df_cap_$result.csv"); index = index)
-        fillna0!(df)
+        fill_missing0!(df)
 
         # -- yearly stacked plots --
         println("\n   -- Plotting stacked capacity results for each scenario through  $(maximum(parse.(Int, c.all_years_list))) --   \n")
@@ -80,7 +73,7 @@ function plot_capacity()
         # -- plots for individual years --
         df_plot = df
         if GSw_year == 1
-            df_plot = groupby_agg(df_plot, ["tech"], :sum; numeric_only = false)
+            df_plot = sum_by(df_plot, ["tech"])
             df_plot[!, "Year"] = fill("All", nrow(df_plot))
             title_year = "Years (1-$(maximum(parse.(Int, c.all_years_list))))"
         else
