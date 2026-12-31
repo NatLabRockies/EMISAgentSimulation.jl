@@ -103,18 +103,10 @@ PowerSystems 5.12.3, Julia 1.12.7) plus Revise/XLSX/Cbc/Gurobi.
 ### `utils/csv_workbook.jl`
 **CSV writer with the XLSX.jl API** used by the modules below (see top of this README).
 
-### `utils/xlsx_processing_utils.jl`
-`write_to_excel!` (chunked table writer, on top of the CSV writer). The cross-run `combine_sheet` was removed.
-
-**(Original description, Excel-only parts removed)** utilities for formatting reports.
-
-**Key Features:**
-- Combines multiple Excel files from different scenarios
-- Merges data across worksheets while preserving structure
-- Handles large datasets across multiple simulation runs
-- Provides utilities for cross-scenario comparison reports
-
-**Use this file when:** You need to consolidate results from multiple scenarios into comparative analysis reports.
+### `utils/table_writer_utils.jl`
+`write_table_sheet!(workbook, df, sheet)`: writes a DataFrame as one sheet (one CSV) of a workbook folder through the
+CSV writer. Formerly `xlsx_processing_utils.jl` / `write_to_excel!` (renamed Dec 2026); the Excel-era 10,000-row
+chunking, which overwrote one row per chunk boundary, and the cross-run `combine_sheet` are gone.
 
 ### `utils/realized_profit_recalibration.jl`
 **Financial recalibration and profit adjustment** calculations.

@@ -443,7 +443,7 @@ function write_output(output_dir::String, categoryvector::Vector{String}, types:
         XLSX.openxlsx(joinpath(output_dir, "cost_revenue_uplift_by_tech.xlsx"), mode="w") do file
             for (scenario, cost_revenue_uplift_by_tech) in cost_revenue_uplift_by_tech_dict
                 for (tech, cost_revenue_uplift_df) in cost_revenue_uplift_by_tech
-                    write_to_excel!(file, cost_revenue_uplift_df, tech)
+                    write_table_sheet!(file, cost_revenue_uplift_df, tech)
                     # sheet = XLSX.addsheet!(file, tech)
                     # XLSX.writetable!(sheet, cost_revenue_uplift_df)
                 end    
@@ -460,7 +460,7 @@ function write_output(output_dir::String, categoryvector::Vector{String}, types:
                 for (tech, cost_revenue_uplift_df) in cost_revenue_uplift_by_tech
                     # sheet = XLSX.addsheet!(file, tech)
                     # XLSX.writetable!(sheet, cost_revenue_uplift_df)
-                    write_to_excel!(file, cost_revenue_uplift_df, tech)
+                    write_table_sheet!(file, cost_revenue_uplift_df, tech)
                 end    
             end
         end
@@ -472,7 +472,7 @@ function write_output(output_dir::String, categoryvector::Vector{String}, types:
                 for (tech, hourly_revenue_breakdown_df) in hourly_revenue_breakdown_by_tech_dict
                     # sheet = XLSX.addsheet!(file, tech)
                     # XLSX.writetable!(sheet, hourly_revenue_breakdown_df)
-                    write_to_excel!(file, hourly_revenue_breakdown_df, tech)
+                    write_table_sheet!(file, hourly_revenue_breakdown_df, tech)
                 end    
             end
         end
