@@ -79,8 +79,8 @@ function plot_annual_cashflows(first_stage::Bool)
     plot_cumulative_cashflows(d, sorted_cols, sorted_colors, reverse(npv))
 end
 
-"""Annual cash flows per scenario and technology (cost_revenue_uplift_by_tech workbooks; untested here: post-processing
-does not write them for the test runs)."""
+"""Annual cash flows per scenario and technology, from the cost_revenue_uplift_by_tech(_<first stage>) workbooks that
+post-processing writes (their writer was commented out until Dec 2026, so older outputs lack them and this is skipped)."""
 function plot_annual_cashflows_by_tech(first_stage::Bool)
     c = cfg()
     stage_label = first_stage ? " first stage only" : ""

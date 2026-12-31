@@ -437,35 +437,30 @@ function write_output(output_dir::String, categoryvector::Vector{String}, types:
             end
         end
     end
-#=
+    #-------- costs, revenues and uplift by technology and year/period (read by the plotting's annual cash flows by tech) --------
     @timeit TO "write cost_revenue_uplift_by_tech" begin
-
         XLSX.openxlsx(joinpath(output_dir, "cost_revenue_uplift_by_tech.xlsx"), mode="w") do file
-            for (scenario, cost_revenue_uplift_by_tech) in cost_revenue_uplift_by_tech_dict
-                for (tech, cost_revenue_uplift_df) in cost_revenue_uplift_by_tech
-                    write_table_sheet!(file, cost_revenue_uplift_df, tech)
-                    # sheet = XLSX.addsheet!(file, tech)
-                    # XLSX.writetable!(sheet, cost_revenue_uplift_df)
-                end    
+            for (scenario, by_tech) in cost_revenue_uplift_by_tech_dict, (tech, df) in by_tech
+                ncol(df) == 0 && continue                   # a technology without data: the CSV writer refuses empty tables
+                write_table_sheet!(file, df, tech)
             end
         end
     end
 
     @timeit TO "write cost_revenue_uplift_by_tech first stage" begin
-        first_stage = collect(keys(cost_revenue_uplift_first_stage_dict))[1]
-        cost_revenue_uplift_by_tech = cost_revenue_uplift_first_stage_dict[first_stage]
-        file_name = joinpath(output_dir, "cost_revenue_uplift_by_tech_$(first_stage)")
-        XLSX.openxlsx("$(file_name).xlsx", mode="w") do file
-            for (scenario, cost_revenue_uplift_by_tech) in cost_revenue_uplift_by_tech_dict
-                for (tech, cost_revenue_uplift_df) in cost_revenue_uplift_by_tech
-                    # sheet = XLSX.addsheet!(file, tech)
-                    # XLSX.writetable!(sheet, cost_revenue_uplift_df)
-                    write_table_sheet!(file, cost_revenue_uplift_df, tech)
-                end    
+        # cost_revenue_uplift_first_stage_dict is keyed by scenario (then technology), not by stage: the stage name comes
+        # from the other first-stage outputs, so the file is cost_revenue_uplift_by_tech_<stage> like theirs. (The
+        # commented-out Excel version took a scenario name for the stage and wrote the all-stages tables.)
+        first_stage = collect(keys(yearly_cashflow_first_stage_df_dict))[1]
+        XLSX.openxlsx(joinpath(output_dir, "cost_revenue_uplift_by_tech_$(first_stage).xlsx"), mode="w") do file
+            for (scenario, by_tech) in cost_revenue_uplift_first_stage_dict, (tech, df) in by_tech
+                ncol(df) == 0 && continue
+                write_table_sheet!(file, df, tech)
             end
         end
-    end   
+    end
 
+#=
     @timeit TO "write hourly_revenue_breakdown_by_tech" begin
         XLSX.openxlsx(joinpath(output_dir, "hourly_revenue_breakdown_by_tech.xlsx"), mode="w") do file
             for (scenario, hourly_revenue_breakdown_by_tech_dict) in hourly_revenue_breakdown_dict
