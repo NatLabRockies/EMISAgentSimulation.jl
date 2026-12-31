@@ -60,7 +60,7 @@ before. Flags override them:
 
 The environment points EMISAgentSimulation at this repository (`[sources]` path `..`). The environment (git-ignored
 Manifest) was re-seeded on 2026-11-11 from `EMISAgentSimulation.jl/Manifest.toml` (PowerSimulations 0.37.1,
-PowerSystems 5.12.3, Julia 1.12.7) plus Revise/XLSX/Cbc/Gurobi.
+PowerSystems 5.12.3, Julia 1.12.7) plus XLSX/Cbc/Gurobi (Revise removed Dec 2026: interactive-only, it slowed batch start-up).
 
 ## Utility Modules
 

@@ -2,7 +2,6 @@
 # using Pkg
 # Pkg.activate(".")
 # Pkg.instantiate()
-using Revise
 using EMISAgentSimulation
 EIS = EMISAgentSimulation
 using AxisArrays
