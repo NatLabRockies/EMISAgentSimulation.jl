@@ -21,6 +21,9 @@ export PATH=$HOME/.juliaup/bin:$PATH
 export JULIA_NUM_THREADS=${JULIA_NUM_THREADS:-32}
 
 P=$EMIS_REPO/postprocessing
+# Package caches on node-local disk before Julia starts (scripts/julia_local_depot.sh; EMIS_LOCAL_DEPOT=0 turns it
+# off; skipped for checkouts without the script)
+[[ -f $EMIS_REPO/scripts/julia_local_depot.sh ]] && source "$EMIS_REPO/scripts/julia_local_depot.sh" "$P"
 echo "post-processing with $P ($(git -C "$EMIS_REPO" log -1 --format='%h %ad' --date=short 2>/dev/null)) on $(hostname): $*"
 # Spread memory over all NUMA nodes: without it Julia's ~150 GB filled single NUMA nodes and the job stalled on
 # page faults (re-reading code from Lustre) for hours (Dec 2026, step/curved ERCOT convex runs)

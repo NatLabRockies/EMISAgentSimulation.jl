@@ -27,6 +27,9 @@ if [[ $# -gt 0 && $1 != --* ]]; then CONFIG=$1; shift; fi
 CONFIG=$(realpath "$CONFIG")
 
 P=$EMIS_REPO/plotting
+# Package caches on node-local disk before Julia starts (scripts/julia_local_depot.sh; EMIS_LOCAL_DEPOT=0 turns it
+# off; skipped for checkouts without the script)
+[[ -f $EMIS_REPO/scripts/julia_local_depot.sh ]] && source "$EMIS_REPO/scripts/julia_local_depot.sh" "$P"
 julia +1.12 --project="$P" "$P/viz.jl" --config "$CONFIG" "$@" &&
 julia +1.12 --project="$P" "$P/ra_viz.jl" --config "$CONFIG" "$@" || exit 1
 
