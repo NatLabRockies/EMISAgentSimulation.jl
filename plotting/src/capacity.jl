@@ -101,93 +101,37 @@ function plot_capacity()
     end
 end
 
+"""Capacity by technology and year of each run minus the reference run, the first run of the cases CSV (the same
+reference as the ORDC figures). One figure per run: <result>_difference_<run>_vs_<reference>."""
 function plot_capacity_difference(df_all::DataFrame, result)
     c = cfg()
-    base_scenario = "Base"
-    if GSw_year == 1
-        df_diff = DataFrame()
-        base_df = df_all[df_all.Case .== base_scenario, :]
-        case_num = length(c.scenarios_list) - 1
-        if case_num == 0
-            println("No scenarios to compare with the base scenario.")
-            return
-        end
-        nr = cld(case_num, 2)
-        fig = Figure(size = (72 * 16, 72 * 9))
-        axes = [Axis(fig[i, j]) for i in 1:nr for j in 1:2]
-        j = 0
-        last_case = ""
-        legend_items = nothing
-        for case in unique(df_all.Case)
-            last_case = case
-            case == base_scenario && continue
-            case_df = df_all[df_all.Case .== case, :]
-            merged = pd_merge(rename(base_df, "Case" => "Case_base", "cap_mwh" => "cap_mwh_base"), case_df,
-                              ["Year", "tech"]; how = :inner)
-            df_diff = concat_frames([df_diff, DataFrame(Year = merged.Year, Case = fill(case, nrow(merged)),
-                                                        tech = merged.tech,
-                                                        cap_diff = asfloat(merged.cap_mwh) .- asfloat(merged.cap_mwh_base))])
-            df_plot = df_diff[df_diff.Case .== case, :]
-            nrow(df_plot) == 0 && continue
-            idx, techs, M = pd_pivot(df_plot, "Year", "tech", "cap_diff")
-            sort_t = vcat([x for x in techs if !(x in sorted_name_tech)], [t for t in sorted_name_tech if t in techs])
-            colors = [lookup_color(map_color_tech, t) for t in sort_t if t in color_names(map_color_tech)]
-            jm = Dict(t => k for (k, t) in enumerate(techs))
-            ax = axes[j + 1]
-            mf = MplFig(fig, ax)
-            elems, labels = pd_bar!(mf, idx, sort_t, M[:, [jm[t] for t in sort_t]]; colors = colors, stacked = true)
-            j == 0 && (legend_items = (elems, labels))
-            hline0!(mf)
-            ax.xlabel = "Year"; ax.xlabelsize = 14
-            ax.ylabel = map_ylabel_out[result]; ax.ylabelsize = 14
-            ylims!(ax, -10000, 2000)
-            ax.title = "Scenario: " * case; ax.titlesize = 10
-            ax.xticklabelrotation = deg2rad(50)
-            j += 1
-            j == case_num && (j = 0)
-        end
-        Label(fig[0, 1:2], "$(map_title_out[result]) Difference (relative to $base_scenario)"; fontsize = 16)
-        # fig.legend(ax[0] handles): pandas bar plots drawn with legend=False have no handles, so the Python legend is
-        # empty; none is drawn here either
-        save_figure(fig, fig_path("capacity", result * "_stacked_difference" * last_case * ".jpg"))
+    cases = [scenario_name(s) for s in c.scenarios_list]
+    if length(cases) < 2
+        println("   Capacity difference: needs two or more runs, skipped.")
+        return
     end
-    if GSw_year > 1
-        # unreachable with GSw_year = 1; ported untested
-        df_diff = DataFrame()
-        base_df = df_all[(df_all.Case .== base_scenario) .& (df_all.Year .== GSw_year), :]
-        fig = Figure(size = (72 * 16, 72 * 9))
-        ax = Axis(fig[1, 1])
-        for case in unique(df_all.Case)
-            case == base_scenario && continue
-            case_df = df_all[(df_all.Case .== case) .& (df_all.Year .== GSw_year), :]
-            merged = pd_merge(rename(base_df, "Case" => "Case_base", "cap_mwh" => "cap_mwh_base"), case_df,
-                              ["Year", "tech"]; how = :inner)
-            df_diff = concat_frames([df_diff, DataFrame(Year = merged.Year, Case = fill(case, nrow(merged)),
-                                                        tech = merged.tech,
-                                                        cap_diff = asfloat(merged.cap_mwh) .- asfloat(merged.cap_mwh_base))])
+    ref = cases[1]
+    base = select(df_all[df_all.Case .== ref, :], "Year", "tech", "cap_mwh" => "cap_ref")
+    for case in cases[2:end]
+        d = innerjoin(df_all[df_all.Case .== case, :], base; on = ["Year", "tech"])
+        if nrow(d) == 0
+            println("   Capacity difference: $case and $ref share no year and technology, skipped.")
+            continue
         end
-        if nrow(df_diff) == 0
-            println("No data for $result in year $GSw_year. Skipping plot.")
-            return
-        end
-        # pivot_table(index='Case', columns='tech', values='cap_diff', sort=False): mean per cell, cases in order
-        cases = unique(df_diff.Case)
-        techs = sort(unique(df_diff.tech))
-        M = Matrix{Union{Missing, Float64}}(missing, length(cases), length(techs))
-        for (i, cs) in enumerate(cases), (k, t) in enumerate(techs)
-            v = df_diff.cap_diff[(df_diff.Case .== cs) .& (df_diff.tech .== t)]
-            isempty(v) || (M[i, k] = pdmean(v))
-        end
-        sort_t = vcat([x for x in techs if !(x in sorted_name_tech)], [t for t in sorted_name_tech if t in techs])
-        colors = [lookup_color(map_color_tech, t) for t in sort_t if t in color_names(map_color_tech)]
-        jm = Dict(t => k for (k, t) in enumerate(techs))
-        mf = MplFig(fig, ax)
-        pd_bar!(mf, cases, sort_t, M[:, [jm[t] for t in sort_t]]; colors = colors, stacked = true)
+        d.cap_diff = Float64.(coalesce.(d.cap_mwh, 0)) .- Float64.(coalesce.(d.cap_ref, 0))
+        w = sort!(unstack(d, "Year", "tech", "cap_diff"), "Year")
+        techs = [t for t in sorted_name_tech if t in names(w)]       # stack order and colors of the other capacity plots
+        other = setdiff(names(w), vcat(["Year"], techs))
+        isempty(other) || println("   Capacity difference: no color for $(join(other, ", ")), left out.")
+        M = Matrix{Float64}(coalesce.(w[!, techs], 0.0))
+        println("   -- Plotting capacity difference: $case - $ref --")
+        mf = mpl_figure(; figsize = (12, 7), title = "$(map_title_out[result]) Difference: $case - $ref",
+                        title_fontsize = 14, xlabel = "Year", ylabel = map_ylabel_out[result], label_fontsize = 12)
+        elems, labels = pd_bar!(mf, w.Year, techs, M; colors = [lookup_color(map_color_tech, t) for t in techs],
+                                stacked = true)
         hline0!(mf)
-        ax.xlabel = "Scenario"; ax.xlabelsize = 18
-        ax.ylabel = map_ylabel_out[result]; ax.ylabelsize = 18
-        Label(fig[0, 1], "$(map_title_out[result]) Difference For Year $GSw_year (relative to $base_scenario)"; fontsize = 20)
-        save_figure(fig, fig_path("capacity", result * "_" * string(GSw_year) * "_stacked_difference" * ".jpg"))
+        add_legend!(mf, elems, labels; ncol = 6, fontsize = 10)
+        save_figure(mf, fig_path("capacity", "$(result)_difference_$(case)_vs_$(ref).jpg"))
     end
 end
 

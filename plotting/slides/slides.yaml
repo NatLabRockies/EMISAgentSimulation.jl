@@ -43,6 +43,8 @@ sections:
       - title: "Capacity by year: {label}"
         figure: "capacity/total_cap_by_year_stacked_{label}.png"
         per_run: true
+      - title: Capacity difference relative to the first run
+        glob: "capacity/total_cap_by_year_difference_*.png"
       - title: Retired and derated capacity (all years)
         figures: [capacity/retire_cap_by_year_1.png, capacity/derated_cap_by_year_1.png]
       - title: Generation by technology (all years)
