@@ -16,4 +16,6 @@ const num_hours = 8760
 const num_zones = 8
 const sys_discount_rate = 0.06
 # num_years = 11
-const capacity_forward_years = 3
+# capacity_forward_years: no longer a constant (it was 3 here). Read it per run with
+# EIS.get_capacity_forward_years(simulation): forward_years of <case>/markets_data/Capacity.csv when the run has a
+# capacity market, else 1, the value the simulation itself uses (src/investment_simulation.jl).

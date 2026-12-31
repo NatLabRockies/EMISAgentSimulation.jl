@@ -1400,7 +1400,7 @@ function prepare_output(scena_value::String, scenario::String,
 
                     for y in 1:num_years # 1:num_years
                         #=
-                        if market == :Capacity && y < capacity_forward_years && EIS.get_markets(simulation_data)[:Capacity]
+                        if market == :Capacity && y < EIS.get_capacity_forward_years(simulation_data) && EIS.get_markets(simulation_data)[:Capacity]
                             realized_revenues_dict[(market, y, scenario)] = max_capacity_mkt_price * yearly_derated_cap[y]
                             realized_revenues_first_stage_dict[first_stage][(market, y, scenario)] = max_capacity_mkt_price * yearly_derated_cap[y]
                             for t in resource_types

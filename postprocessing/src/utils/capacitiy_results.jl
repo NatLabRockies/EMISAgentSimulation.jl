@@ -32,7 +32,6 @@ function extra_process(
     num_hour = 8760
     sys_discount_rate = 0.06
     # num_years = 11
-    capacity_forward_years = 3
     sample_simulation_data = isnothing(preloaded_sample_simulation) ?
         (@timeit TO "load_simulation" EIS.load_simulation(joinpath(results_dir, scenario), 1)) : preloaded_sample_simulation
 

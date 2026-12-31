@@ -101,7 +101,7 @@ function recalibrate_realized_profit(simulation::EIS.AgentSimulation,
             
             rec_accepted_bids = realized_market_data["rec_accepted_bids"]
             
-            capacity_forward_years = 3
+            capacity_forward_years = EIS.get_capacity_forward_years(simulation)   # Capacity.csv, as in the simulation
             
             rt_products = ["Energy", "Reg_Up", "Reg_Down", "Synchronous", "Primary"]
             
