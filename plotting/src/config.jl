@@ -132,14 +132,14 @@ const map_title_out = Dict(
     "total_cap_by_year" => "Total Capacity", "investment_cap_by_year" => "Capacity Investments",
     "retire_cap_by_year" => "Retired Capacity", "derated_cap_by_year" => "Derated Capacity",
     "Total_Cost" => "Average Annual System Cost",
-    "npv_by_tech" => "Cummulative Cash Flows by Technology", "npv_by_investor" => "Cummulative Cash Flows by Investor",
+    "npv_by_tech" => "Cumulative Cash Flows by Technology", "npv_by_investor" => "Cumulative Cash Flows by Investor",
     "realized_revenues_by_product" => "Realized Revenues by Product",
     "price_and_generation_by_hour_ed" => "Economic Dispatch: National Wholesale Price and Generation",
     "price_and_generation_by_hour_md" => "Multi-Day Stage: National Wholesale Price and Generation",
     "price_and_generation_by_hour_uc" => "Day-Ahead Stage: National Wholesale Price and Generation",
-    "npv_by_investor_grouped_stacked" => "Cummulative Cash Flows by Investor",
+    "npv_by_investor_grouped_stacked" => "Cumulative Cash Flows by Investor",
     "pras_results" => "Shortfall (MW)",
-    "annual_cashflows" => "Cummulative Cash Flows by Year", "annual_cashflows_by_tech" => "Cummulative Cash Flows by Year")
+    "annual_cashflows" => "Annual Cash Flows by Year", "annual_cashflows_by_tech" => "Annual Cash Flows by Year")
 
 # map_name_tech
 const tech_rename = Dict(zip(all_techs_list,
@@ -210,6 +210,7 @@ Base.@kwdef mutable struct Config
     years_scale::Dict{String, Int} = Dict{String, Int}()                     # years_by_scenario
     ordc_runs::Vector{Tuple{String, String}} = Tuple{String, String}[]        # (label, run_dir) of plotted cases with a run_dir
     ordc_years::Vector{Int} = Int[]                                          # sim years of the ORDC figures
+    share_axes::Bool = true                  # per-run figures (cash flows, capacity, generation by year): same y range
 end
 
 const CFG = Ref{Config}()
@@ -227,6 +228,8 @@ EMIS plotting (reads post-processing CSV output). All optional; none = the defau
   --formats F         comma-separated figure formats: png, pdf, svg (default: png,pdf)
   --dpi N             figure resolution (default: 300)
   --ordc-years Y      sim years of the ORDC figures: all (default: 1..num-years), none, or e.g. 1,5,13 / 1-13
+  --share-axes B      true (default): the per-run figures of one kind (annual cash flows, capacity and generation by
+                      year) share one y range so runs can be compared; false: each figure scales to its own data
 See plotting/README.md and plotting/templates/ for the YAML and CSV formats."""
 
 # argparse.parse_known_args equivalent: known flags take values (--runs/--labels: one or more, up to the next --flag);
@@ -234,7 +237,7 @@ See plotting/README.md and plotting/templates/ for the YAML and CSV formats."""
 function parse_cli(args::Vector{String})
     opts = Dict{String, Vector{String}}()
     known = ("--config", "--results-dir", "--runs", "--labels", "--num-years", "--plot-dir", "--formats", "--dpi",
-             "--ordc-years")
+             "--ordc-years", "--share-axes")
     i = 1
     while i <= length(args)
         a = args[i]
@@ -274,7 +277,8 @@ struct PlotCase
 end
 
 const YAML_KEYS = Dict("results_dir" => "--results-dir", "plot_dir" => "--plot-dir", "num_years" => "--num-years",
-                       "formats" => "--formats", "dpi" => "--dpi", "ordc_years" => "--ordc-years")
+                       "formats" => "--formats", "dpi" => "--dpi", "ordc_years" => "--ordc-years",
+                       "share_axes" => "--share-axes")
 const CASE_COLUMNS = ["run", "label", "plot", "cost_years", "run_dir"]
 
 resolve_path(base, p) = abspath(joinpath(base, expanduser(string(p))))   # relative paths: relative to the YAML file
@@ -370,6 +374,9 @@ function init!(args::Vector{String} = String[])
     bad = setdiff(c.fig_formats, ["png", "pdf", "svg"])
     isempty(bad) || error("formats: CairoMakie writes png, pdf and svg, not $(join(bad, ", "))")
     c.fig_dpi = parse(Int, get(opts, "--dpi", ["300"])[1])
+    sa = lowercase(get(opts, "--share-axes", ["true"])[1])
+    sa in ("true", "false") || error("share_axes: expected true or false, got $sa")
+    c.share_axes = sa == "true"
 
     # directories
     if haskey(opts, "--results-dir")

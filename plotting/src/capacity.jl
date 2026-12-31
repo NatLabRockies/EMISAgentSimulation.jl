@@ -66,15 +66,15 @@ function plot_capacity()
         # -- yearly stacked plots --
         println("\n   -- Plotting stacked capacity results for each scenario through  $(maximum(parse.(Int, c.all_years_list))) --   \n")
         df_all = melt(df, ["Year", "tech"], "Case", "cap_mwh")
-        for scen in c.scenarios_list
-            scen_name = scenario_name(scen)
+        per_scen = [(scenario_name(s), df_all[[x == scenario_name(s) for x in df_all.Case], :]) for s in c.scenarios_list]
+        filter!(p -> nrow(p[2]) > 0, per_scen)
+        ylim = shared_ylim([stacked_extent_by_tech(d, "Year", "cap_mwh") for (_, d) in per_scen])
+        for (scen_name, df_plot) in per_scen
             println("   -- Plotting stacked capacity: scenario=$scen_name --")
-            df_plot = df_all[[x == scen_name for x in df_all.Case], :]
-            nrow(df_plot) == 0 && continue
             save_stacked_bar_by_tech(df_plot, "Year", "cap_mwh", nothing, sorted_name_tech, true, "Year",
                                      map_ylabel_out[result], map_title_out[result], "Scenario: " * scen_name,
                                      fig_path("capacity", result * "_stacked_" * scen_name * ".jpg");
-                                     legend_ncol = 6, color_lookup = true)
+                                     legend_ncol = 6, color_lookup = true, ylim = ylim)
         end
 
         # -- plots for individual years --

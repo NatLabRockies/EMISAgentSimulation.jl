@@ -90,10 +90,38 @@ end
 
 resolve_tech_colors(techs) = [lookup_color(map_color_tech, t) for t in techs]
 
+"""(lowest negative stack, highest positive stack) over the rows of M, as pd_bar! stacks them (NaN/missing = 0);
+`extra` values (e.g. net cash-flow dots) widen the range too."""
+function stacked_extent(M; extra = Float64[])
+    lo, hi = 0.0, 0.0
+    for i in 1:size(M, 1)
+        y = [zero_nan(M[i, j]) for j in 1:size(M, 2)]
+        lo = min(lo, sum(min.(y, 0.0); init = 0.0)); hi = max(hi, sum(max.(y, 0.0); init = 0.0))
+    end
+    for v in extra
+        (ismissing(v) || isnan(v)) && continue
+        lo = min(lo, v); hi = max(hi, v)
+    end
+    return lo, hi
+end
+
+"""Common y limits from per-figure (lo, hi) extents: the union, padded 5% (matplotlib's default margin) on the
+sides that are not zero. nothing when axes are not shared (cfg().share_axes = false) or there is nothing to share."""
+function shared_ylim(extents)
+    (cfg().share_axes && !isempty(extents)) || return nothing
+    lo = minimum(first.(extents)); hi = maximum(last.(extents))
+    hi > lo || return nothing
+    pad = 0.05 * (hi - lo)
+    return (lo < 0 ? lo - pad : lo, hi > 0 ? hi + pad : hi)
+end
+
+"""stacked_extent of the figure save_stacked_bar_by_tech would draw from df."""
+stacked_extent_by_tech(df, index_col, value_col) = stacked_extent(pd_pivot(df, index_col, "tech", value_col)[3])
+
 """save_stacked_bar_by_tech: pivot long data (tech, value_col) by index_col into a stacked bar chart."""
 function save_stacked_bar_by_tech(df, index_col, value_col, colors, sorted_techs, sort_techs, xlabel, ylabel,
                                   suptitle, title, save_path; legend_ncol = 3, legend_fontsize = 8,
-                                  color_lookup = false)
+                                  color_lookup = false, ylim = nothing)
     idx, techs, M = pd_pivot(df, index_col, "tech", value_col)
     cols = vcat([index_col], techs)                       # pivot(...).reset_index()
     if sort_techs
@@ -107,6 +135,7 @@ function save_stacked_bar_by_tech(df, index_col, value_col, colors, sorted_techs
     mf = mpl_figure(; suptitle = suptitle, title = title, title_fontsize = 10, xlabel = xlabel, ylabel = ylabel,
                     xtick_rotation = 80, tick_fontsize = 8)
     elems, labels = pd_bar!(mf, idx, series, Ms; colors = plot_colors, stacked = true)
+    ylim === nothing || ylims!(mf.ax, ylim...)
     add_legend!(mf, elems, labels; ncol = legend_ncol, fontsize = legend_fontsize)
     save_figure(mf, save_path)
 end

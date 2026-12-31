@@ -1,22 +1,21 @@
 # Port of plot_annual_cashflows and plot_annual_cashflows_by_tech (EMISPlotting/viz_utils.py).
 
 """Stacked bars by year (costs first, then revenues) with a dot at each year's net cash flow and a zero line.
-plt.xticks(df_plot.index.values) in the Python puts ticks at positions = the year values on the 0-based bar axis;
-pandas labels each with the year of the bar at that position, so the first bar has no label and an empty tick is
-added past the last bar; reproduced."""
-function plot_cashflow_bars(df_plot, sorted_cols, sorted_colors, npv, ylabel, suptitle, title, path)
+The Python (plt.xticks(df_plot.index.values)) left the first bar unlabelled and added an empty tick past the last
+bar; here every bar gets its year label (Dec 2026)."""
+function plot_cashflow_bars(df_plot, sorted_cols, sorted_colors, npv, ylabel, suptitle, title, path; ylim = nothing)
     mf = mpl_figure(; suptitle = suptitle, title = title, title_fontsize = 12, xlabel = "Year", ylabel = ylabel,
                     tick_fontsize = 10, ytick_fontsize = 8)
     years = df_plot.Year
     elems, labels = pd_bar!(mf, years, sorted_cols, colmatrix(df_plot, sorted_cols); colors = sorted_colors,
                             stacked = true)
-    yv = [Float64(y) for y in years]
-    n = length(years)
-    set_xticks!(mf.ax, yv, [0 <= p <= n - 1 && isinteger(p) ? string(years[Int(p) + 1]) : "" for p in yv])
-    isempty(yv) || xlims!(mf.ax, -0.5, max(n - 0.5, maximum(yv) + 0.1))
+    n = length(years)                       # bars sit at 0..n-1: one labelled tick per bar
+    set_xticks!(mf.ax, collect(0.0:n-1), string.(years))
+    n == 0 || xlims!(mf.ax, -0.5, n - 0.5)
     add_legend!(mf, elems, labels; ncol = 4, fontsize = 8)
     dots!(mf, 0:length(npv)-1, npv)
     hline0!(mf)
+    ylim === nothing || ylims!(mf.ax, ylim...)
     save_figure(mf, path)
 end
 
@@ -24,6 +23,7 @@ function plot_annual_cashflows(first_stage::Bool)
     c = cfg()
     parts = DataFrame[]
     sorted_cols = String[]; sorted_colors = String[]
+    figs = []                               # drawn after all scenarios are read, so they can share one y range
     for result in annual_cashflows_list
         out = map_results_out[result]
         println("\n>>>>> Gathering annual cashflow results for: $result <<<<<\n")
@@ -58,9 +58,13 @@ function plot_annual_cashflows(first_stage::Bool)
                                ["Operating Costs", "Operating Reserves"],
                                [n for n in color_names(map_color_rev) if n in names(df_plot)])
             sorted_colors = [lookup_color(colors, n) for n in sorted_cols]
-            plot_cashflow_bars(df_plot, sorted_cols, sorted_colors, npv, map_ylabel_out[out], map_title_out[out],
-                               "Scenario: $(scenario_name(scenario))", fig_path("cashflows", out * "_" * scenario * ".jpg"))
+            push!(figs, (df_plot, sorted_cols, sorted_colors, npv, map_ylabel_out[out], map_title_out[out],
+                         "Scenario: $(scenario_name(scenario))", fig_path("cashflows", out * "_" * scenario * ".jpg")))
         end
+    end
+    ylim = shared_ylim([stacked_extent(colmatrix(f[1], f[2]); extra = f[4]) for f in figs])
+    for f in figs
+        plot_cashflow_bars(f...; ylim = ylim)
     end
     first_stage && println("\n ------- Plotting Annual Cashflows by Tech ------ \n")
 

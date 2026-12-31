@@ -40,14 +40,15 @@ function plot_generation()
         rename!(df, [i <= 2 ? n => n : n => get(smap, n, n) for (i, n) in enumerate(names(df))])
 
         println("\n   -- Plotting stacked generation results for each scenario through  $(maximum(c.all_years_list)) --   \n")
-        for scen in c.scenarios_list
-            scen_name = scenario_name(scen)
+        per_scen = [(scenario_name(s), df[!, ["Year", "tech", scenario_name(s)]]) for s in c.scenarios_list]
+        filter!(p -> nrow(p[2]) > 0, per_scen)
+        ylim = shared_ylim([stacked_extent_by_tech(d, "Year", n) for (n, d) in per_scen])
+        for (scen_name, df_plot) in per_scen
             println("   -- Plotting stacked generation: scenario=$scen_name --")
-            df_plot = df[!, ["Year", "tech", scen_name]]
-            nrow(df_plot) == 0 && continue
             save_stacked_bar_by_tech(df_plot, "Year", scen_name, color_values(map_color_tech), sorted_name_tech, true,
                                      "Year", map_ylabel_out[result], map_title_out[result], "Scenario: " * scen_name,
-                                     fig_path("generation", result * "_stacked_" * scen_name * ".jpg"); legend_ncol = 6)
+                                     fig_path("generation", result * "_stacked_" * scen_name * ".jpg"); legend_ncol = 6,
+                                     ylim = ylim)
         end
 
         println("\n   -- Plotting stacked generation results for all scenarios and year:  $GSw_year  --   \n")
