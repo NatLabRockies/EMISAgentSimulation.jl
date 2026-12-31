@@ -105,3 +105,11 @@ end
   `verify_vre_fix.jl` (only `rating` changed on 218 units; all checks pass). GS production data were not changed.
   — 2026-11-15
 - `Glove Solar` (100 MW PV) and `gen-543` (105 MW gas GT) are `available = false`. — 2026-11-15
+- **Same PV/wind rating problem in `systems/PSY5_ERCOT_Test_System/DA_sys.json`** (format 5.0.0): PV 7,516 GW,
+  wind 5.71 GW. The PSY 3 source `systems/ERCOT_system/DA_sys.json` (format 3.0.0) has PV `rating = 1.0` and wind
+  `rating = 0.65` (0.852 Panhandle) on **device** base → wind 9.74 GW of 14.76 GW base_power. PSY5 wind rating =
+  ERCOT_system rating × 100 / base_power, which confirms the system-base hypothesis above. Thermal/storage/hydro totals
+  agree (Δ ≤ 1.2 GW; 4 named thermal units replaced by 5 `gen-###` ThermalStandard incl. gen-213 1,215 MW nuclear).
+  — `systems/scripts/{extract_capacity,plot_capacity}.jl` — 2026-12-20
+- `systems/ERCOT_system/` lacks `DA_sys_validation_descriptors.json`; PSY 3.3.0 `System(path)` errors. Stage symlinks +
+  `pkgdir(PSY)/src/descriptors/power_system_structs.json` in a temp dir (see `extract_capacity.jl`). — 2026-12-20
