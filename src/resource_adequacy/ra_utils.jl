@@ -49,6 +49,23 @@ function slice_year(df::DataFrames.DataFrame, year::Int, simulation_years::Int)
     return df[((year - 1) * rows_per_year + 1):(year * rows_per_year), :]
 end
 
+"""
+Logs one line describing a PRAS SystemModel as PRAS will assess it (MW): peak load and the
+generator and storage capacity available in that hour, and load energy per year.
+"""
+function log_pras_model_summary(pras_system)
+    load = vec(sum(pras_system.regions.load; dims = 1))
+    gen_cap = vec(sum(pras_system.generators.capacity; dims = 1))
+    stor_cap = vec(sum(pras_system.storages.discharge_capacity; dims = 1))
+    t = argmax(load)
+    years = length(load) / DEFAULT_HOURS_PER_YEAR
+    @info "PRAS model: $(length(pras_system.regions.names)) regions, $(length(load)) hours; " *
+          "peak load $(round(load[t] / 1e3; digits = 1)) GW (hour $(t)) with generator capacity " *
+          "$(round(gen_cap[t] / 1e3; digits = 1)) GW and storage $(round(stor_cap[t] / 1e3; digits = 1)) GW; " *
+          "load energy $(round(sum(load) / 1e6 / years; digits = 1)) TWh/yr"
+    return
+end
+
 function calculate_RA_metrics(sys::PSY.System,
     exportoutage::Bool,
     base_dir::String,
@@ -71,6 +88,7 @@ function calculate_RA_metrics(sys::PSY.System,
     end
     pras_system =
         @timeit EMIS_TIMER "generate_pras_system" SPI.generate_pras_system(sys, PSY.Area)
+    log_pras_model_summary(pras_system)
 
     resultspec = Dict{String, Any}("shortfall" => PRAS.Shortfall())
     if exportoutage == true
