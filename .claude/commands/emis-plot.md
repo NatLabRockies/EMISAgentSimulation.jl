@@ -13,6 +13,6 @@ Read the `emis-postprocessing` skill first. Then:
    run: `run,label`). Then `sbatch run_plotting.sh` from that folder, or `./submit_workflow.py plot` where the torc driver is (default
    folder `Phase2_EMIS_Analysis/GS_AAYAD/HPC_Analysis_Runs/postprocessing/`); never on a login node. One 14-year run takes
    ~3.5 min, ~4.6 GB.
-4. In a job (or after it), run `python test/postprocessing_plotting/check_plotting_outputs.py <plot_dir> --run R1 --label L1 --formats png,pdf --dpi 300 --ra`
+4. In a job (or after it), run `python test/postprocessing_plotting/check_plotting_outputs.py <plot_dir> --run R1 --label L1 --formats png --dpi 300 --ra`
    and report the result and where the figures are. Lines marked `KNOWN` are open pre-existing bugs (e.g. the empty
    investment-capacity plot, BUG-1), not failures of this run.

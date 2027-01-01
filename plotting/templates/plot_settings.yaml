@@ -18,7 +18,7 @@ num_years: 12
 plot_dir: plots
 
 # figure formats (png, pdf, svg) and PNG resolution
-formats: [png, pdf]
+formats: [png]
 dpi: 300
 
 # sim years of the ORDC comparison figures (runs with a run_dir in plot_cases.csv): all (default, 1..num_years), none,

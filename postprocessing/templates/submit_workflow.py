@@ -159,7 +159,7 @@ def plot_from_pp(settings_file, out_dir, cases, wf_dir, name):
     plot_dir = resolve(settings_file, s["plot_dir"]) if s.get("plot_dir") else os.path.join(out_dir, "plots")
     cases_csv = os.path.join(wf_dir, name + "_plot_cases.csv")
     settings = {"results_dir": out_dir, "cases": cases_csv, "num_years": years, "plot_dir": plot_dir,
-                "formats": s.get("formats", ["png", "pdf"]), "dpi": s.get("dpi", 300)}
+                "formats": s.get("formats", ["png"]), "dpi": s.get("dpi", 300)}
     if s.get("ordc_years") is not None:
         settings["ordc_years"] = s["ordc_years"]
     os.makedirs(wf_dir, exist_ok=True)

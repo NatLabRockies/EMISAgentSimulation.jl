@@ -199,7 +199,7 @@ Base.@kwdef mutable struct Config
     runs_flag::Bool = false
     root_dir::String = "/projects/gmlcmarkets/Phase2_EMIS_Analysis/GS_AAYAD/Output_processing/Results"
     plot_dir::String = ""
-    fig_formats::Vector{String} = ["png", "pdf"]
+    fig_formats::Vector{String} = ["png"]
     fig_dpi::Int = 300
     num_years::Int = 15
     num_years_flag::Bool = false
@@ -225,7 +225,7 @@ EMIS plotting (reads post-processing CSV output). All optional; none = the defau
   --labels L [L ...]  display name per run, in --runs order (default: the run names)
   --num-years N       years to plot (and the divisor of the average annual system cost)
   --plot-dir DIR      where figures go (default: <results-dir>/plots_20260915)
-  --formats F         comma-separated figure formats: png, pdf, svg (default: png,pdf)
+  --formats F         comma-separated figure formats: png, pdf, svg (default: png)
   --dpi N             figure resolution (default: 300)
   --ordc-years Y      sim years of the ORDC figures: all (default: 1..num-years), none, or e.g. 1,5,13 / 1-13
   --share-axes B      true (default): the per-run figures of one kind (annual cash flows, capacity and generation by
@@ -369,7 +369,7 @@ function init!(args::Vector{String} = String[])
         println("Note: --runs given, the cases CSV of $source is not used")
         cases = nothing
     end
-    fmts = get(opts, "--formats", ["png,pdf"])[1]
+    fmts = get(opts, "--formats", ["png"])[1]
     c.fig_formats = [lstrip(strip(f), '.') for f in split(fmts, ",") if !isempty(strip(f))]
     bad = setdiff(c.fig_formats, ["png", "pdf", "svg"])
     isempty(bad) || error("formats: CairoMakie writes png, pdf and svg, not $(join(bad, ", "))")
