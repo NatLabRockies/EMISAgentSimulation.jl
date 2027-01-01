@@ -11,9 +11,17 @@
 # - notes that stated RTS findings are replaced by data-driven ones (EMIS provision check, requirement ratio)
 # - h1: "online" / "cancelled" bars are lighter with an outline instead of hatched
 
-const ORDC_RUN_COLORS = ["#1baf7a", "#eb6834", "#2a78d6", "#c84bb5", "#8a6d3b", "#17becf"]
+# Colors shared with the other plots (Dec 2026; were an ORDC-only palette): runs take the matplotlib cycle in
+# cases-CSV order, as the other multi-run figures; technologies take map_color_tech (config.jl) through the EMIS name
+# of each ORDC label (ordc_data.jl ORDC_TECH/ORDC_TYPE). GT has no color of its own there (the other plots add Gas-T
+# to Gas-CT), so it gets a lighter Gas-CT.
+const ORDC_RUN_COLORS = MPL_CYCLE
 const O_INK, O_INK2, O_MUTED, O_GRID = "#0b0b0b", "#52514e", "#8a8984", "#e4e3df"
-const ORDC_TCOL = Dict("CT" => "#eda100", "Wind" => "#e87ba4", "Storage" => "#6250d6", "CC" => "#008300", "PV" => "#e34948")
+const ORDC_TECH_EMIS = Dict("CT" => "Gas-CT", "CC" => "Gas-CC", "Steam" => "Coal", "Nuclear" => "Nuclear",
+                            "Hydro" => "Hydro", "Storage" => "SDES", "PV" => "PV", "RTPV" => "PV", "Wind" => "Wind")
+const ORDC_TCOL = merge(Dict(t => lookup_color(map_color_tech, e) for (t, e) in ORDC_TECH_EMIS),
+                        Dict("GT" => "#" * Makie.Colors.hex(Makie.Colors.weighted_color_mean(0.55,
+                                 parse(Makie.Colors.RGB, lookup_color(map_color_tech, "Gas-CT")), Makie.Colors.RGB(1.0, 1.0, 1.0)))))
 const ORDC_TCOL_ORDER = ["CT", "Wind", "Storage", "CC", "PV"]
 const ORDC_OTHER = "#8a8984"
 const MONTHS = month.(DateTime(2020, 1, 1) .+ Hour.(0:8759))     # pd.date_range("2020-01-01", periods=8760, freq="h")
@@ -57,28 +65,48 @@ function oaxis(pos; title = "", xlabel = "", ylabel = "", kw...)
                 ygridcolor = ocol(O_GRID), topspinevisible = false, rightspinevisible = false,
                 leftspinecolor = ocol(O_GRID), bottomspinecolor = ocol(O_GRID), kw...)
 end
-"""Bold left-aligned figure title above everything, and a small gray note (source + caveats) below."""
-function ofinish(fig, sub, name, title, note)
+"""Bold left-aligned figure title above everything, then save. (Dec 2026: the gray source/caveat note under the
+figure was removed, so the ORDC figures match the other plots.)"""
+function ofinish(fig, sub, name, title)
     ncol = max(1, size(fig.layout)[2])
     width_pt = fig.scene.viewport[].widths[1]
-    # rows of fixed height for the wrapped title and note (Makie would otherwise give them a large share of the height)
+    # a row of fixed height for the wrapped title (Makie would otherwise give it a large share of the height)
     nlines(txt, fs) = sum(max(1, ceil(Int, length(l) * 0.5 * fs / (width_pt - 20))) for l in split(txt, "\n"))
-    # GridLayout keeps the indices rows were given (a row placed at 0 stays row 0): address the first/last rows directly
+    # GridLayout keeps the indices rows were given (a row placed at 0 stays row 0): address the first row directly
     GL = Makie.GridLayoutBase
     top = GL.firstrow(fig.layout) - 1
     Label(fig[top, 1:ncol], title; halign = :left, fontsize = 12, font = :bold, color = ocol(O_INK), tellwidth = false,
           word_wrap = true, justification = :left)
     rowsize!(fig.layout, top, Fixed(nlines(title, 12) * 15 + 4))
-    bottom = GL.lastrow(fig.layout) + 1
-    Label(fig[bottom, 1:ncol], note; halign = :left, fontsize = 7.5, color = ocol(O_MUTED), tellwidth = false,
-          word_wrap = true, justification = :left)
-    rowsize!(fig.layout, bottom, Fixed(nlines(note, 7.5) * 10 + 4))
     save_figure(fig, fig_path("ordc", sub, name))
     println("   wrote ordc/$sub/$name")
 end
 ordc_table(name) = table_path(joinpath("ordc", name))
-legend_in!(ax, pos = :rt; kw...) = axislegend(ax; position = pos, framevisible = false, labelsize = 8, rowgap = 0,
-                                              patchsize = (14, 8), kw...)
+
+"""One legend below all panels, as the other plots (plots.jl add_legend!: horizontal, framed, `ncol` entries per row).
+`cols` = the layout columns it spans (default all). Call before ofinish."""
+function olegend!(fig, elems, labels; title = "", ncol = 6, cols = nothing)
+    isempty(elems) && return
+    GL = Makie.GridLayoutBase
+    row = GL.lastrow(fig.layout) + 1
+    span = something(cols, 1:max(1, size(fig.layout)[2]))
+    n, nb = length(elems), cld(length(elems), ncol)
+    # a horizontal Legend with nbanks > 1 fills column by column; reorder a full grid so the entries read row by row
+    # (row r holds elems[(r-1)*ncol+1 : r*ncol], e.g. fig 10: expected prices on row 1, realized on row 2)
+    if nb > 1 && n % ncol == 0
+        perm = [(r - 1) * ncol + c for c in 1:ncol for r in 1:nb]
+        elems, labels = elems[perm], labels[perm]
+    end
+    Legend(fig[row, span], elems, labels, title; orientation = :horizontal, nbanks = nb,
+           titleposition = :left, framevisible = true, labelsize = 8, titlesize = 8, rowgap = 0, colgap = 8,
+           patchsize = (12, 8), tellheight = true, tellwidth = false)
+end
+"""Legend elements of runs: line + marker (`:line`), bar patch (`:bar`) or line only (`:plain`)."""
+run_elems(is; kind = :line) =
+    [kind === :bar ? PolyElement(color = runcolor(i)) :
+     kind === :plain ? LineElement(color = runcolor(i), linewidth = 2) :
+     [LineElement(color = runcolor(i), linewidth = 2), MarkerElement(color = runcolor(i), marker = :circle, markersize = 7)]
+     for i in is]
 
 """Rows given as vectors of key => value pairs -> DataFrame with the union of keys in first-seen order (pandas)."""
 function rows_df(rows::Vector{Vector{Pair{String, Any}}})
@@ -125,8 +153,6 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
     O = [i for i in P if any(psi[i][p] !== nothing for p in ORDC_PRODUCTS)]
     p_title = something(findfirst(p -> !isempty(Op[p]), collect(ORDC_PRODUCTS)), 1)
     p_title = ORDC_PRODUCTS[p_title]                                                # product named in the fig 1 title
-    src = "Source: sim year $Y of " * join(["$(r.label) ($(basename(r.run_dir)))" for r in runs], ", ") *
-          ". PSI UC results store and EMIS run outputs."
     tech_of_unit = [Dict(zip(e["units"].unit, e["units"].tech)) for e in em]
 
     # ---------------------------------------------------------------------------------------------
@@ -145,7 +171,6 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
             xmax = max(1.25 * maximum(maximum(psi[i][p]["mw"]) for i in Op[p]),
                        1.1 * maximum(median(psi[i][p]["bp"][:, min(2, end)]) for i in Op[p]))
             ymax = maximum(max(maximum(psi[i][p]["slope"]), maximum(psi[i][p]["price"])) for i in Op[p]) * 1.08
-            elems, labs = Any[], String[]
             for i in Op[p]
                 d = psi[i][p]
                 seen = Set{Vector{Float64}}()
@@ -156,19 +181,18 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
                     x, yv = d["bp"][h, :], d["slope"][h, :]
                     stairs!(ax, vcat(x, xmax), vcat(yv, 0.0, 0.0); step = :post, color = lighten(runcolor(i)), linewidth = 1.1)
                 end
-                push!(elems, LineElement(color = lighten(runcolor(i)), linewidth = 1.5))
-                push!(labs, "$(names_[i]): curve as modeled in UC ($(length(seen)) distinct)")
             end
             for i in Op[p]
                 d = psi[i][p]
                 scatter!(ax, d["mw"], d["price"]; markersize = 2.5, color = (runcolor(i), 0.25), strokewidth = 0)
-                push!(elems, MarkerElement(color = runcolor(i), marker = :circle, markersize = 7))
-                push!(labs, "$(names_[i]): hourly clearing (mean $(commas(mean(d["mw"]))) MW, \$$(commas(mean(d["price"])))/MWh)")
             end
             limits!(ax, 0, xmax, 0, ymax)
-            axislegend(ax, elems, labs; position = :rt, framevisible = false, labelsize = 7.5, rowgap = 0)
         end
         linkyaxes!(axs...)
+        olegend!(fig, vcat(Any[LineElement(color = lighten(runcolor(i)), linewidth = 1.5) for i in O],
+                           Any[MarkerElement(color = runcolor(i), marker = :circle, markersize = 7) for i in O]),
+                 vcat(["$(names_[i]): ORDC curve as modeled in UC" for i in O], ["$(names_[i]): hourly clearing" for i in O]);
+                 ncol = length(O))
         Ot = Op[p_title]
         s = [psi[i][p_title] for i in Ot]
         title = length(Ot) >= 2 ?
@@ -176,9 +200,7 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
              "Year $Y: $(names_[Ot[end]]) clears $(commas(abs(dm))) MW $(dm >= 0 ? "more" : "less") $p_title reserve than " *
              "$(names_[Ot[1]]) on average (mean price \$$(commas(mean(s[end]["price"]))) vs \$$(commas(mean(s[1]["price"])))/MWh)") :
             "Year $Y: $(names_[Ot[1]]) $p_title reserve clearing (mean $(commas(mean(s[1]["mw"]))) MW, \$$(commas(mean(s[1]["price"])))/MWh)"
-        ofinish(fig, sub, "fig1_clearing_points.png", title,
-                "Each dot is one hour: total reserves cleared in UC and the UC price (requirement-constraint dual). Curves are " *
-                "drawn as the price blocks Sienna optimizes (segment price between breakpoints).\n" * src)
+        ofinish(fig, sub, "fig1_clearing_points.png", title)
     end
 
     # ---------------------------------------------------------------------------------------------
@@ -198,11 +220,10 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
                 scatterlines!(ax, 1:12, monthly(mean, v); color = runcolor(i), linewidth = 2, markersize = 7, label = names_[i])
                 top = max(top, maximum(hi))
             end
-            j == 1 && legend_in!(ax, :lb)
         end
         for ax in axs; ylims!(ax, 0, top * 1.08); end
-        ofinish(fig, sub, "fig2_cleared_reserves.png", "Year $Y: reserves cleared in UC by month, " * join(names_[O], " vs "),
-                "Lines: monthly mean; bands: 5th–95th percentile of hours in the month.\n" * src)
+        olegend!(fig, run_elems(O), names_[O])
+        ofinish(fig, sub, "fig2_cleared_reserves.png", "Year $Y: reserves cleared in UC by month, " * join(names_[O], " vs "))
     end
 
     # ---------------------------------------------------------------------------------------------
@@ -219,25 +240,18 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
             for i in P
                 v = f(psi[i]); v === nothing && continue
                 v = sort(v; rev = true)
-                lines!(ax, 1:8760, v; color = runcolor(i), linewidth = 2, label = "$(names_[i]) (mean \$$(commas(mean(v)))/MWh)")
+                lines!(ax, 1:8760, v; color = runcolor(i), linewidth = 2)
             end
             xlims!(ax, 0, 8760)
-            legend_in!(ax, :rt)
         end
+        olegend!(fig, run_elems(P; kind = :plain), names_[P])
         ylims!(axs[1], 0, nothing)
         etop = maximum(max(maximum(psi[i]["energy_uc"]), maximum(psi[i]["energy_ed"])) for i in P) * 1.05
         for ax in axs[2:3]; ylims!(ax, 0, etop); end
         m = Dict(i => (mean(psi[i]["energy_uc"]), mean(psi[i]["energy_ed"])) for i in P)
         title = "Year $Y: mean energy price UC " * join(["\$" * commas(m[i][1]) for i in P], " vs ") * "; ED " *
                 join(["\$" * commas(m[i][2]) for i in P], " vs ") * "/MWh (" * join(names_[P], ", ") * ")"
-        both = intersect(Op["Primary"], Op["Synchronous"])                           # runs with both products
-        eq = !isempty(both) && all(isapprox(psi[i]["Primary"]["price"], psi[i]["Synchronous"]["price"]; rtol = 1e-5, atol = 1e-8)
-                                   for i in both)
-        noordc = names_[setdiff(P, Op["Synchronous"])]
-        ofinish(fig, sub, "fig3_price_duration.png", title,
-                (eq ? "Primary prices equal Synchronous in every hour of the ORDC runs. " : "Primary prices are not shown. ") *
-                (isempty(noordc) ? "" : join(noordc, ", ") * " has no Synchronous product. ") *
-                "Energy panels share the y range.\n" * src)
+        ofinish(fig, sub, "fig3_price_duration.png", title)
     end
 
     # ---------------------------------------------------------------------------------------------
@@ -266,16 +280,11 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
         w = 0.8 / length(O)
         for (j, i) in enumerate(O)
             v = [tab[(t, names_[i])] for t in techs]
-            barplot!(ax, (1:length(techs)) .+ (j - (length(O) + 1) / 2) * w, v; width = w * 0.95, color = runcolor(i),
-                     label = "$(names_[i]) (total \$$(commas(sum(v)))M)")
+            barplot!(ax, (1:length(techs)) .+ (j - (length(O) + 1) / 2) * w, v; width = w * 0.95, color = runcolor(i))
         end
-        legend_in!(ax, :rt)
-        match_ok = [(names_[i], p) for i in O, p in ORDC_PRODUCTS if psi[i][p] !== nothing && !ordc_emis_matches(psi[i][p])]
-        ofinish(fig, sub, "fig4_ordc_revenue_by_tech.png", "ORDC revenue by technology, year $Y (UC price × UC reserve provision)",
-                "Computed from the PSI store. " *
-                (isempty(match_ok) ? "EMIS records the same provision (realized reserve_perc_uc has the PSI pattern), so investors receive this revenue." :
-                 "EMIS's realized reserve_perc_uc does not match the PSI provision for " *
-                 join(["$a $b" for (a, b) in match_ok], ", ") * " (see summary_y$Y.csv).") * "\n" * src)
+        olegend!(fig, run_elems(O; kind = :bar),
+                 ["$(names_[i]) (total \$$(commas(sum(tab[(t, names_[i])] for t in techs; init = 0.0)))M)" for i in O])
+        ofinish(fig, sub, "fig4_ordc_revenue_by_tech.png", "ORDC revenue by technology, year $Y (UC price × UC reserve provision)")
     end
 
     # ---------------------------------------------------------------------------------------------
@@ -288,25 +297,24 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
             ax = oaxis(fig[1, j]; title = p, xlabel = "Month", ylabel = j == 1 ? "MW, monthly mean" : "", xticks = MONTH_TICKS)
             push!(axs, ax)
             scatterlines!(ax, 1:12, monthly(mean, b[p]["input"]); color = ocol(O_INK2), linestyle = :dash, linewidth = 2,
-                          markersize = 6, label = "Input requirement (Reserves CSV)")
-            scatterlines!(ax, 1:12, monthly(mean, b[p]["req"]); color = ocol(O_INK), linewidth = 2, markersize = 6,
-                          label = "Requirement enforced in UC")
+                          markersize = 6)
+            scatterlines!(ax, 1:12, monthly(mean, b[p]["req"]); color = ocol(O_INK), linewidth = 2, markersize = 6)
             for i in P
-                scatterlines!(ax, 1:12, monthly(mean, psi[i][p]["short"]); color = runcolor(i), linewidth = 2, markersize = 6,
-                              label = "Shortage, $(names_[i])")
+                scatterlines!(ax, 1:12, monthly(mean, psi[i][p]["short"]); color = runcolor(i), linewidth = 2, markersize = 6)
             end
             ylims!(ax, 0, nothing)
-            j == 2 && legend_in!(ax, :rc)
         end
         linkyaxes!(axs...)
+        olegend!(fig, vcat(Any[[LineElement(color = ocol(O_INK2), linestyle = :dash, linewidth = 2),
+                                MarkerElement(color = ocol(O_INK2), marker = :circle, markersize = 6)],
+                               [LineElement(color = ocol(O_INK), linewidth = 2),
+                                MarkerElement(color = ocol(O_INK), marker = :circle, markersize = 6)]], run_elems(P)),
+                 vcat(["Input requirement (Reserves CSV)", "Requirement enforced in UC"], ["Shortage, $(names_[i])" for i in P]))
         ratio = median(filter(isfinite, b["Reg_Up"]["req"] ./ b["Reg_Up"]["input"]))
         sh = Dict(i => count(>(1e-3), psi[i]["Reg_Up"]["short"]) + count(>(1e-3), psi[i]["Reg_Down"]["short"]) for i in P)
         ofinish(fig, sub, "fig5_regulation_requirement.png",
                 "Year $Y: Sienna enforces $(round(ratio; digits = 3))× the input regulation requirement (median); short in " *
-                join(["$(commas(sh[i])) ($(names_[i]))" for i in P], ", ") * " of 17,520 Reg_Up + Reg_Down hours",
-                (abs(ratio - 1) < 1e-3 ? "The input and enforced requirement lines coincide. " : "") *
-                "Requirement enforced = RequirementTimeSeriesParameter in the UC store × 100 MW base; equals provision + " *
-                "shortage in every hour (constraint binding). Input and enforced requirement from $(names_[P[1]]).\n" * src)
+                join(["$(commas(sh[i])) ($(names_[i]))" for i in P], ", ") * " of 17,520 Reg_Up + Reg_Down hours")
     end
 
     # ---------------------------------------------------------------------------------------------
@@ -353,16 +361,13 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
         top = 0.0
         for i in 1:nR
             v = f(em[i]); mv = monthly(mean, v)
-            scatterlines!(ax, 1:12, mv; color = runcolor(i), linewidth = 2, markersize = 6,
-                          label = "$(names_[i]) (year mean \$$(commas(mean(v)))/MWh)")
+            scatterlines!(ax, 1:12, mv; color = runcolor(i), linewidth = 2, markersize = 6)
             top = max(top, maximum(mv))
         end
-        ylims!(ax, 0, max(top * 1.05 * (1 + 0.12 * nR), 1))
-        legend_in!(ax, :lt; labelsize = 7.5)
+        ylims!(ax, 0, max(top * 1.05, 1))
     end
-    ofinish(fig, sub, "fig6_prices_by_month.png", "Year $Y: realized prices by month, " * join(names_, " vs "),
-            "EMIS realized_market_data (the prices investors are settled on). Energy: mean of the $(length(em[1]["zones"])) zones. " *
-            "Each panel has its own y range; all runs share it. MD prices are not shown.\n" * src)
+    olegend!(fig, run_elems(1:nR), names_)
+    ofinish(fig, sub, "fig6_prices_by_month.png", "Year $Y: realized prices by month, " * join(names_, " vs "))
 
     # 7. Energy price spikes: zone-hours at the cap by month, and mean ED price by zone
     zones = em[1]["zones"]; nz = length(zones)
@@ -374,30 +379,27 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
                    ylabel = j == 1 ? "Zone-hours per month ($nz zones)" : "", xticks = MONTH_TICKS)
         for i in 1:nR
             c = cnt(em[i], st)
-            scatterlines!(ax, 1:12, c; color = runcolor(i), linewidth = 2, markersize = 6, label = "$(names_[i]) ($(commas(sum(c))) zone-hours)")
+            scatterlines!(ax, 1:12, c; color = runcolor(i), linewidth = 2, markersize = 6)
         end
-        ylims!(ax, 0, ymaxc * 1.35 + 1)
-        legend_in!(ax, :lt)
+        ylims!(ax, 0, ymaxc * 1.1 + 1)
     end
     ax = oaxis(fig[1, 3]; title = "ED energy price by zone, year mean", ylabel = "Mean price (\$/MWh)",
                xticks = (1:nz, [titlecase(replace(z, "_" => " ")) for z in zones]), xticklabelrotation = nz > 4 ? π / 4 : 0)
     zt = 0.0
     for i in 1:nR
         zm = vec(mean(em[i]["energy_ed_z"]; dims = 1))
-        barplot!(ax, (1:nz) .+ OFF(i), zm; width = WB * 0.95, color = runcolor(i), label = names_[i])
+        barplot!(ax, (1:nz) .+ OFF(i), zm; width = WB * 0.95, color = runcolor(i))
         nz * nR <= 12 && text!(ax, (1:nz) .+ OFF(i), zm; text = ["\$" * commas(v) for v in zm], align = (:left, :center),
                                rotation = π / 2, fontsize = 6.5, color = ocol(O_INK2))    # labels only while they fit
         zt = max(zt, maximum(zm))
     end
     ylims!(ax, 0, zt * 1.3)
-    legend_in!(ax, :rt)
+    olegend!(fig, run_elems(1:nR), names_)
     ue = [em[i]["unserved_ed"] for i in 1:nR]
     cz = [count(>=(em[i]["cap_ed"]), em[i]["energy_ed_z"]) for i in 1:nR]
     ofinish(fig, sub, "fig7_energy_price_spikes.png",
             "Year $Y: ED zone-hours at the price cap " * join(commas.(cz), " vs ") * "; unserved energy " *
-            join([string(round(v; digits = 2)) for v in ue], " vs ") * " MWh (" * join(names_, ", ") * ")",
-            "A zone-hour counts when the zone price is at least \$9,999/MWh. Unserved energy: EMIS energy_voll (ED), summed over " *
-            "zones and hours.\n" * src)
+            join([string(round(v; digits = 2)) for v in ue], " vs ") * " MWh (" * join(names_, ", ") * ")")
 
     # 8. Generation by technology (ED) and its change vs the first run
     gsum = [combine(groupby(em[i]["units"], :tech), :gen_ed_MWh => (x -> sum(x) / 1e6) => :twh) for i in 1:nR]
@@ -411,10 +413,8 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
                xticks = (1:length(gtech), gtech))
     for i in 1:nR
         v = [gen[(t, i)] for t in gtech]
-        barplot!(ax, (1:length(gtech)) .+ OFF(i), v; width = WB * 0.95, color = runcolor(i),
-                 label = "$(names_[i]) (total $(commas(sum(v); digits = 2)) TWh)")
+        barplot!(ax, (1:length(gtech)) .+ OFF(i), v; width = WB * 0.95, color = runcolor(i))
     end
-    legend_in!(ax, :rt)
     if nR > 1
         ax2 = oaxis(fig[1, 2]; title = "Change vs $(names_[1])", xlabel = "Minus $(names_[1]) (GWh)",
                     yticks = (1:length(gtech), gtech), yreversed = true)
@@ -423,18 +423,18 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
         for (j, i) in enumerate(2:nR)
             dv = [(gen[(t, i)] - gen[(t, 1)]) * 1000 for t in gtech]
             barplot!(ax2, (1:length(gtech)) .+ (j - (nR - 2) / 2 - 1) * hb, dv; width = hb * 0.9, color = runcolor(i),
-                     direction = :x, label = names_[i])
+                     direction = :x)
             lim = max(lim, maximum(abs, dv; init = 0.0) * 1.15)
         end
         vlines!(ax2, [0.0]; color = ocol(O_INK2), linewidth = 0.8)
         xlims!(ax2, -lim, lim)
-        nR > 2 && legend_in!(ax2, :rb)
         colsize!(fig.layout, 1, Relative(0.6))
     end
+    olegend!(fig, run_elems(1:nR; kind = :bar),
+             ["$(names_[i]) (total $(commas(sum(gen[(t, i)] for t in gtech; init = 0.0); digits = 2)) TWh)" for i in 1:nR])
     ofinish(fig, sub, "fig8_generation_mix.png",
             "Year $Y: generation mix, " * join(names_, " vs ") * " (start-up costs " *
-            join(["\$" * commas(em[i]["startup"] / 1e6; digits = 1) * "M" for i in 1:nR], " vs ") * ")",
-            "ED output = EMIS capacity_factors_ed × unit size, summed over 8,760 hours. Storage is net discharge as recorded by EMIS.\n" * src)
+            join(["\$" * commas(em[i]["startup"] / 1e6; digits = 1) * "M" for i in 1:nR], " vs ") * ")")
 
     # 9. Investor revenue by product and technology (EMIS realized_profit for this year)
     pcols = ["profit_$k" for k in ORDC_PROFIT_PRODUCTS]
@@ -458,14 +458,10 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
             end
             vlines!(ax, [0.0]; color = ocol(O_INK2), linewidth = 0.8)
         end
-        Legend(fig[2, 1:length(shown)], [PolyElement(color = runcolor(i)) for i in 1:nR], names_; orientation = :horizontal,
-               framevisible = false, labelsize = 9, tellheight = true)
+        olegend!(fig, run_elems(1:nR; kind = :bar), names_)
         ofinish(fig, sub, "fig9_revenue_by_product.png",
                 "Year $Y: realized investor revenue by product, total " * join(["\$" * commas(tt[i]) * "M" for i in 1:nR], " vs ") *
-                " (" * join(names_, ", ") * ")",
-                "Panel titles: totals in legend order. EMIS realized_profit (checkpoint simulation_data_year_N.h5). Energy = UC price × UC " *
-                "output + ED price × (ED − UC output) − fuel cost; reserves = UC price × provision; Capacity = clearing price × " *
-                "accepted accredited MW.\n" * src)
+                " (" * join(names_, ", ") * ")")
     end
 
     # 10. Investor outlook: expected capacity price from the CEM forecast made at the end of this year
@@ -475,19 +471,16 @@ function plot_ordc_year(runs::Vector{OrdcRun}, Y::Int)
         e = em[i]["expected"]
         nrow(e) == 0 && continue
         g = sort(combine(groupby(e, :invperiod), :cap_price => (x -> mean(x) / 365) => :v), :invperiod)
-        scatterlines!(ax, g.invperiod, g.v; color = runcolor(i), linewidth = 2, markersize = 7, label = names_[i])
+        scatterlines!(ax, g.invperiod, g.v; color = runcolor(i), linewidth = 2, markersize = 7)
     end
     for i in 1:nR
-        hlines!(ax, [em[i]["cap_price"] / 365]; color = runcolor(i), linewidth = 1, linestyle = :dot,
-                label = "Realized this year, $(names_[i])")
+        hlines!(ax, [em[i]["cap_price"] / 365]; color = runcolor(i), linewidth = 1, linestyle = :dot)
     end
     ylims!(ax, 0, nothing)
-    legend_in!(ax, :lb)
+    olegend!(fig, vcat(run_elems(1:nR), Any[LineElement(color = runcolor(i), linewidth = 1, linestyle = :dot) for i in 1:nR]),
+             vcat(["Expected, $(n)" for n in names_], ["Realized this year, $(n)" for n in names_]); ncol = nR)
     ofinish(fig, sub, "fig10_investor_capacity_outlook.png",
-            "Year $Y: capacity price the investors expect (CEM forecast made in sim year $Y)",
-            "Investor expected_market_data/scenario_1_year_N.h5, mean over the investors; \$/MW-year ÷ 365. The CEM's expected " *
-            "energy and reserve prices and build/retire plans are not shown: their saved values are not in \$/MWh / MW " *
-            "(to check in cem.jl).\n" * src)
+            "Year $Y: capacity price the investors expect (CEM forecast made in sim year $Y)")
 
     # ---------------------------------------------------------------------------------------------
     # All outputs in one long table: metric, unit, one column per run, differences vs the first run
@@ -577,8 +570,6 @@ function plot_ordc_horizon(runs::Vector{OrdcRun}, years::Vector{Int}, per_year)
     nR = length(runs)
     names_ = [r.label for r in runs]
     sub = "horizon"
-    src = "Source: end-of-year EMIS checkpoints and realized market data of " *
-          join(["$(r.label) ($(basename(r.run_dir)))" for r in runs], ", ") * "."
     ACTIVE = Set(["Queue", "Planned", "Existing"])
     ev = DataFrame(run = String[], year = Int[], event = String[], unit = String[], tech = String[], investor = String[],
                    MW = Float64[], from_phase = String[], to_phase = String[])
@@ -654,16 +645,13 @@ function plot_ordc_horizon(runs::Vector{OrdcRun}, years::Vector{Int}, per_year)
     elems = Any[PolyElement(color = tc(t)) for t in techs]
     append!(elems, [PolyElement(color = :white, strokecolor = ocol(O_INK2), strokewidth = 1),
                     PolyElement(color = lighten(ocol(O_MUTED), 0.5), strokecolor = ocol(O_INK2), strokewidth = 0.6)])
-    Legend(fig[3, 1:nR], elems, vcat(techs, ["solid: new investment (+) / retirement (−)", "light: online (+) / cancelled from queue (−)"]);
-           orientation = :horizontal, framevisible = false, labelsize = 8.5, tellheight = true)
+    olegend!(fig, elems, vcat(techs, ["solid: new investment (+) / retirement (−)", "light: online (+) / cancelled from queue (−)"]);
+             ncol = length(elems))
     nI = [sum(ev.MW[(ev.run .== nm) .& (ev.event .== "new investment")]; init = 0.0) for nm in names_]
     nX = [sum(ev.MW[(ev.run .== nm) .& (ev.event .== "retired")]; init = 0.0) for nm in names_]
     ofinish(fig, sub, "h1_investment_retirement_events.png",
             "Investment and retirement decisions by year — new investment " * join(commas.(nI), " / ") * " MW, retired " *
-            join(commas.(nX), " / ") * " MW (" * join(names_, " / ") * ")",
-            "Each year: four bars = new investment decisions (project enters the queue), projects coming online, retirements of " *
-            "operating units, cancellations of queued projects. Bars stacked by technology; labels = bar total in MW. Unit list in " *
-            "tables/ordc/horizon_events.csv.\n" * src)
+            join(commas.(nX), " / ") * " MW (" * join(names_, " / ") * ")")
 
     # ---- h2: operating capacity by technology
     cap = vcat([begin
@@ -690,26 +678,28 @@ function plot_ordc_horizon(runs::Vector{OrdcRun}, years::Vector{Int}, per_year)
               offset = (0, 2))
         ylims!(ax, 0, top)
     end
-    Legend(fig[1, nR + 1], [PolyElement(color = pal[t]) for t in ct], ct, "Technology"; framevisible = false, labelsize = 8,
-           titlesize = 8)
     if nR > 1
         yl = years[end]
-        ax = oaxis(fig[1, nR + 2]; title = "Year $yl: difference vs $(names_[1])", xlabel = "MW",
+        ax = oaxis(fig[1, nR + 1]; title = "Year $yl: difference vs $(names_[1])", xlabel = "MW",
                    yticks = (1:length(ct), ct), ygridvisible = false)
         hb = 0.8 / (nR - 1)
         for (j, i) in enumerate(2:nR)
             dv = [capv(i, yl, t) - capv(1, yl, t) for t in ct]
             barplot!(ax, (1:length(ct)) .+ (j - (nR - 2) / 2 - 1) * hb, dv; width = hb * 0.9, color = runcolor(i),
-                     direction = :x, label = "$(names_[i]) − $(names_[1])")
+                     direction = :x)
         end
         vlines!(ax, [0.0]; color = ocol(O_INK2), linewidth = 0.8)
-        legend_in!(ax, :rb; labelsize = 7.5)
     end
+    # one legend row below: technologies under the stacked panels, run differences under the difference panel
+    olegend!(fig, [PolyElement(color = pal[t]) for t in ct], ct; title = "Technology", ncol = length(ct), cols = 1:nR)
+    nR > 1 && Legend(fig[Makie.GridLayoutBase.lastrow(fig.layout), nR + 1], run_elems(2:nR; kind = :bar),
+                     ["$(names_[i]) − $(names_[1])" for i in 2:nR]; orientation = :horizontal, nbanks = nR - 1,
+                     framevisible = true, labelsize = 8, rowgap = 0, colgap = 8, patchsize = (12, 8), tellheight = true,
+                     tellwidth = false)
     tl = [sum(capv(i, years[end], t) for t in ct) for i in 1:nR]
     ofinish(fig, sub, "h2_operating_capacity_by_tech.png",
             "Operating capacity by technology, end of each year — Year $(years[end]) total " * join(commas.(tl), " / ") *
-            " MW (" * join(names_, " / ") * ")",
-            "Units in build phase Existing at the end of each year (option and queued projects excluded).\n" * src)
+            " MW (" * join(names_, " / ") * ")")
 
     # ---- h3: key market outcomes over the horizon
     METRICS = [("Energy price", "UC mean (zone mean)", "UC energy price, mean", "\$/MWh"),
@@ -744,16 +734,13 @@ function plot_ordc_horizon(runs::Vector{OrdcRun}, years::Vector{Int}, per_year)
                    xticks = (years, ["Y$y" for y in years]), titlesize = 10)
         for (i, nm) in enumerate(names_)
             v = sort(s[s.run .== nm, :], :year)
-            scatterlines!(ax, v.year, v.value; color = runcolor(i), linewidth = 2, markersize = 7, label = nm)
+            scatterlines!(ax, v.year, v.value; color = runcolor(i), linewidth = 2, markersize = 7)
         end
         ylims!(ax, 0, nothing)
         startswith(lab, "Clean") && hlines!(ax, [1.0]; color = ocol(O_MUTED), linewidth = 0.8, linestyle = :dash)
-        k == 1 && legend_in!(ax, :lt; labelsize = 8.5)
     end
-    ofinish(fig, sub, "h3_market_outcomes_by_year.png",
-            "Market outcomes over the horizon: " * join(names_, " vs "),
-            "Values per sim year from tables/ordc/all_outputs_yN.csv. Investor revenue = sum of realized revenue over all products " *
-            "(energy net of fuel). Clean-energy dashed line = target met.\n" * src)
+    olegend!(fig, run_elems(1:nR), names_)
+    ofinish(fig, sub, "h3_market_outcomes_by_year.png", "Market outcomes over the horizon: " * join(names_, " vs "))
 end
 
 """viz stage: ORDC comparison of the plotted runs that have a run_dir, for the years in ordc_years."""
