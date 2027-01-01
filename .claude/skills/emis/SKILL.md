@@ -127,6 +127,21 @@ existing capacity (`market_project_creator.jl:299`); non-ORDC reserve scaling by
   (buses, areas, arcs too) with the template's device/service types, so the `isempty` checks in
   `test_PSI_build_solve.jl:39,53` cannot pass on a full system (*hypothesis* from the code, not run).
 - Julia: `/home/aayad/.juliaup/bin/julia` (use the absolute path in batch scripts). — 2026-11-14
+- **Package loading from the shared depot (`/projects/gridra/aayad/julia`, Lustre) is slow on busy days; how Julia
+  1.12.7 picks a cache** (read in `share/julia/base/loading.jl`, 2026-12-31):
+  - A new compile is written to `compiled/v1.12/<Pkg>/<slug>_<crc>.ji/.so`, the crc depending on the active project
+    path, Julia binary, flags and preferences (`compilecache_path`); but loading accepts **any** valid variant in any
+    depot of `JULIA_DEPOT_PATH`, whatever project wrote it. A checkout with the same Manifest reuses another
+    checkout's caches (aa/port_viz_pr59 plotting loaded port_viz's; no `*_boAjL` file was written).
+  - Accepting a cache reads the whole `.so` (CRC, `isvalid_pkgimage_crc`) and every source file of the package
+    (size + CRC, `stale_cachefile`, ~line 4033), for each candidate until one is valid; on Lustre that is the slow part
+    (`cl_sync_io_wait`, 2-6 % CPU). Julia touches the `.ji` it loads (mtime changes, ~line 2157).
+  - Sources are taken from the first depot that has them (`resolve_depot`), so a local copy placed first is used.
+  - `scripts/julia_local_depot.sh` [aa/port_viz_pr59] copies the Manifest's caches and source folders to `$TMPDIR`
+    (tmpfs) and stacks it first; sourced by both run_*.sh templates. Measured (jobs 20834140/1, 20834287/8, same
+    time, separate nodes): plotting env 793 s shared vs 550-608 s local incl. 104-263 s copy; post-processing
+    (port_viz env: EMIS, PSI, PRAS) 470 s vs 222-238 s incl. 156-171 s copy. Nothing recompiled.
+  - Running the default `julia` (1.12.1 here) instead of `julia +1.12` (1.12.7) precompiles separate caches.
 - **Plotting:** system `python3` has numpy/pandas only via user site-packages (`python3 -I` hides them) and a broken
   matplotlib; use `/nopt/nlr/apps/kestrel-cpu/anaconda3/2025.12-2/bin/python`. — 2026-11-14
   Post-processing and plotting of runs: see the `emis-postprocessing` skill. — 2026-12-01

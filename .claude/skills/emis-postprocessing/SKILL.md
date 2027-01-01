@@ -111,6 +111,13 @@ same 102 figures, ~1.7 GB of `df_all_*.csv` in the plot folder. — jobs 2017372
   include time. — 2026-12-01
 - Not written at all (inside `#= =#` in `cost_and_revenue_results.jl`): `g_*_dict`, `cost_revenue_uplift_by_tech*`,
   `hourly_revenue_breakdown_by_tech`, `hourly_cashflows.csv`; so `write_to_excel!` is never called. — 2026-12-01
+  **Correction [aa/port_viz_pr59, 69ede96 / 7a40ca2] — 2026-12-31:** `cost_revenue_uplift_by_tech.csv` and
+  `cost_revenue_uplift_by_tech_<first stage>.csv` are written again (PR #59 request; the first-stage writer now takes
+  the stage name from `yearly_cashflow_first_stage_df_dict` and skips empty tables); `hourly_revenue_breakdown_by_tech`
+  stays commented out. `write_to_excel!` is now `write_table_sheet!` in `postprocessing/src/utils/table_writer_utils.jl`
+  (was `xlsx_processing_utils.jl`) and still has no live caller. Its old 10,000-row chunking wrote each chunk's header
+  at the chunk's start row, overwriting the previous chunk's last data row; one `writetable!` call replaced it (code
+  read; no output used it).
 
 ## 4. Tests (`test/postprocessing_plotting/`)
 
@@ -163,6 +170,38 @@ same 102 figures, ~1.7 GB of `df_all_*.csv` in the plot folder. — jobs 2017372
     port) → ModuleNotFoundError.
   - `make_side_by_side.py:35` builds `<img src=">path"` (the `>` inside the quotes) → broken images.
 
+- **Gas-CT/Gas-T generation was missing from the price/generation tables and figures (FIXED [aa/port_viz_pr59];
+  pre-existing from the Python).** `sum_gas_rows` (`plotting/src/price_generation.jl`, called on `df_all_gen` and `df_all_res`) sums the
+  Gas-CT and Gas-T rows by `Case` only, so every year, hour and stage of both collapses into one row per run. In the
+  ercot_20261203 15-yr tables `df_all_gen.csv` holds exactly 3 Gas-CT rows (Year 6307200, hour 3453586200, empty
+  market_stage) and `df_all_gen_nat_dispatch.csv` none; the ERCOT runs have CT (→ Gas-CT) and GT (→ Gas-T) sheets. So
+  the generation/reserves stacked-by-year and hourly figures lack both. Fix: group by Case, Year, hour and
+  market_stage (changes those outputs). NPV (`["Case"]`) and cash flows by tech (`["Case", "year"]`) group correctly.
+  — baseline job 20832177 tables + code — 2026-12-31
+  **Fix verified** (grouping by Case, Year, hour, market_stage): ercot_20261229 y4 ORDC runs, job 20834519 vs 20834068
+  (check 20834523, `check_gasfix.py`). Only the 6 `df_all_{gen,res,genres}[_nat_dispatch].csv` tables and the 27
+  `price_generation/*_stacked_*` figures change; the other 17 tables and 198 figures are identical. Per table: non-Gas
+  rows unchanged, no Gas-T rows left, one Gas row per key with a market stage and a real Year (1-4)/hour, and the Gas
+  total per Case equals the old collapsed row (e.g. df_all_gen 3 rows → 1,182,600). — 2026-12-31
+- **Plotting overwrites `gen_output_by_type_year_<ms>.csv` in the post-processing run folder** (`plotting/src/
+  generation.jl:16`, as the Python did), so after plotting that file is the plotting version (other column order;
+  *hypothesis:* summed from hourly sheets keeping negative storage output), not the post-processing one. Compare it only
+  between outputs that were both plotted or both not. Seen: ercot_20261229_ordc_y4 files stamped 11:18 by plot job
+  j2196595 while post-processing ended 11:03; LDES y4 −1.01e6 (plotting) vs 5.84e6 (pp, negatives filtered). — 2026-12-31
+- **`net_load_timeseries.csv` changes while the run is still going:** `parse_net_load` reads `<run>/timeseries_data_files/
+  <scenario>/sim_year_<y>/Net Load Data/load_n_vg_data.csv`, which the live run rewrites for every year (sim_year_1
+  included) and sums the WT/PVe columns of the decided projects. Post-processing the same 4 years at 11:03 and 19:36 gave
+  different wind/solar in all 35,040 hours. Post-process finished runs when this table matters. — 2026-12-31
+- **Capacity difference figure was blank (FIXED [aa/port_viz_pr59] f08bcb1).** `plot_capacity_difference` subtracted
+  a run labelled "Base", which no cases CSV has, so nothing was drawn. It now plots each run minus the first run of the
+  cases CSV (`total_cap_by_year_difference_<run>_vs_<first run>`); slide added to `plotting/slides/slides.yaml` and
+  GS_2026 `slides_template.yaml`. Job 20834068 drew Step − No ORDC and Curved − No ORDC. — 2026-12-31
+- **frames.jl (pandas emulation) removed [aa/port_viz_pr59] cdddde1:** plotting uses DataFrames joins/vcat/stack/
+  unstack and the plain helpers at the top of `plotting/src/helpers.jl` (`sum_by`, `mean_by`, `row_sums`,
+  `fill_missing0!`, `pivot_sorted`, `sum_gas_ct_rows`, ...). Verified no output change vs 618fa8a: 23 tables equal,
+  225 figures byte-identical (jobs 20832177/20834068/20834286). DataFrames `innerjoin`/`leftjoin` with
+  `order = :left` keep the left columns then the right non-key columns, as pandas merge did; joins with overlapping
+  non-key columns throw unless `makeunique = true` (pandas added _x/_y). — 2026-12-31
 - **BUG-1 (open, pre-existing; fix after the port): investment-capacity plot is always empty.** `plot_capacity`
   (`plotting/src/capacity.jl` `plot_capacity`, from EMISPlotting `viz_utils.py:2176`) reads `investment_cap_by_year_<tech>.csv`, which post-processing never writes (only the
   combined `investment_cap_by_year.csv`, which has data, e.g. 8400-10200 MW PVe per year). `df_cap_investment_cap_by_year.csv`
@@ -184,6 +223,8 @@ same 102 figures, ~1.7 GB of `df_all_*.csv` in the plot folder. — jobs 2017372
     901-902 (generation/reserves stacked titles; EMISPlotting line numbers, reproduced in `plotting/src/`) and 2489 (generation message) give "9" for 12 years; the capacity/cost
     titles use `max(int(x) ...)` and give 12. — log of 20164032 + code — 2026-12-02
   - Price-spike plots select `Case == 'LDES_only_w_Multi-Day'` and `Year >= 2029`, so they draw nothing for other runs.
+    The Year column is the simulation year 1..N, so `GSw_prcgen_spikes_cutoff_year = 2029` (`plotting/src/config.jl`)
+    excludes every row even for a run with that label. — code read 2026-12-31
   - Plotting writes `gen_output_by_type_year_<ms>.csv` into the post-processing run folder, overwriting the
     post-processor's `gen_output_by_type_year_uc.csv` (check post-processing output before plotting). — code read
     2026-12-01
