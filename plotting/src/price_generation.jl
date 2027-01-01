@@ -40,10 +40,12 @@ function stack_sheets(d::Sheets, keys_, label)
     return reduce(vcat, parts; cols = :union)
 end
 
-"""Gas-CT + Gas-T -> one Gas-CT row per Case (numbers add, so Year and hour too; market_stage is left empty), as
-the Python; then an 'index' column first with each row's previous position (the Python's reset_index())."""
+"""Gas-CT + Gas-T -> one Gas-CT row per Case, Year, hour and market stage; then an 'index' column first with each
+row's previous position (the Python's reset_index()). Fixed Dec 2026: the Python grouped by Case only, which summed
+every year, hour and stage of both technologies into one row per run (Year and hour added up, market_stage empty), so
+Gas-CT/Gas-T were missing from the hourly and annual generation/reserve tables and figures."""
 function sum_gas_rows(df::DataFrame, ct, t)
-    rest, new, mask = sum_gas_ct_rows(df, ct, t, ["Case"])
+    rest, new, mask = sum_gas_ct_rows(df, ct, t, ["Case", "Year", "hour", "market_stage"])
     out = vcat(rest, new; cols = :union)
     insertcols!(out, 1, "index" => vcat((0:nrow(df)-1)[.!mask], collect(0:nrow(new)-1)))
     return out
