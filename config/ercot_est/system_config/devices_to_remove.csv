@@ -61,3 +61,5 @@ Generator,114_SYNC_COND_1
 Generator,314_SYNC_COND_1
 Generator,214_SYNC_COND_1
 EnergyReservoirStorage,313_STORAGE_1
+HydroDispatch,AUSTIN_1
+HydroDispatch,AUSTIN_2

@@ -1,12 +1,20 @@
+"""
+    prune_system_devices!(sys, prune_dict; warn_missing = true)
+
+Remove the devices listed in `prune_dict` (see `specify_pruned_units`) from `sys`. Devices
+that are already absent are skipped, with a warning unless `warn_missing = false`.
+"""
 function prune_system_devices!(
     sys::PSY.System,
-    prune_dict::Dict{Type{<:PSY.Component}, Array{AbstractString}},
+    prune_dict::Dict{Type{<:PSY.Component}, Array{AbstractString}};
+    warn_missing::Bool = true,
 )
     for (type, device_names) in prune_dict
         for name in device_names
             device = PSY.get_component(type, sys, name)
             if isnothing(device)
-                @warn "devices_to_remove.csv lists $(type) \"$(name)\" but it is not present in the system; skipping"
+                warn_missing &&
+                    @warn "devices_to_remove.csv lists $(type) \"$(name)\" but it is not present in the system; skipping"
                 continue
             end
             PSY.remove_component!(sys, device)
@@ -25,6 +33,7 @@ function specify_pruned_units(system_config::SystemConfig)
         "ThermalStandard" => PSY.ThermalStandard,
         "RenewableNonDispatch" => PSY.RenewableNonDispatch,
         "RenewableDispatch" => PSY.RenewableDispatch,
+        "HydroDispatch" => PSY.HydroDispatch,
         "Generator" => PSY.Generator,
         "EnergyReservoirStorage" => PSY.EnergyReservoirStorage,
     )
@@ -380,17 +389,9 @@ function create_rts_sys(rts_dir::String,
         end
         sys_EDs = sys_EDs_dict[pcm_scenario]
 
-        # ERCOT specific items
-        removegen_name = ["AUSTIN_1", "AUSTIN_2"]
+        # Constructed systems may predate devices_to_remove.csv, so prune again after loading.
         for sys in [sys_MDs[sim_year], sys_UCs[sim_year], sys_EDs[sim_year]]
-            for d in PSY.get_components(PSY.Generator, sys)
-                if d.name in removegen_name
-                    PSY.remove_component!(sys, d)
-                end
-            end
-        end
-
-        for sys in [sys_MDs[sim_year], sys_UCs[sim_year], sys_EDs[sim_year]]
+            prune_system_devices!(sys, configured_pruning; warn_missing = false)
             normalize_legacy_reserve_services!(sys)
         end
 

@@ -1129,6 +1129,11 @@ function initialize_emis_project(
     if !isempty(copied_system_path)
         source_data_dir = joinpath(test_system_dir, "RTS_Data", "SourceData")
         sys = PSY.System(copied_system_path; runchecks = false)
+        # Apply devices_to_remove.csv so removed units never reach gen.csv or projectexisting.csv.
+        prune_system_devices!(
+            sys,
+            specify_pruned_units(load_system_config(base_dir)),
+        )
         # Ownership input is only Investor/GEN_UID; write_system_inputs completes the
         # full projectexisting.csv schema per investor via extract_fleet.
         spec_existing = joinpath(spec_dir, "projectexisting.csv")

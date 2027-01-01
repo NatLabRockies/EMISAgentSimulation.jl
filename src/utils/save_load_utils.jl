@@ -1707,6 +1707,7 @@ function load_sienna_systems!(
     initial_Sienna_system_path = resolve_generated_system_path(rts_dir)
     pcm_scenario = simulation_settings["pcm_scenario"]
     system_config = load_system_config(data_dir)
+    configured_pruning = specify_pruned_units(system_config)
     supercc_scenario = get_scenario_pcm_label(system_config, pcm_scenario)
 
     for sim_year in (restore_year + 1):simulation_years
@@ -1769,11 +1770,8 @@ function load_sienna_systems!(
             fix_multistart_cost_curves!(sys_UC)
             fix_multistart_cost_curves!(sys_ED)
 
-            removegen_name = ["AUSTIN_1", "AUSTIN_2"]
             for sys in [sys_MD, sys_UC, sys_ED]
-                for d in PSY.get_components(PSY.Generator, sys)
-                    d.name in removegen_name && PSY.remove_component!(sys, d)
-                end
+                prune_system_devices!(sys, configured_pruning; warn_missing = false)
                 normalize_legacy_reserve_services!(sys)
                 PSY.set_units_base_system!(sys, PSY.IS.UnitSystem.DEVICE_BASE)
             end

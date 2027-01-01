@@ -48,9 +48,9 @@ function cluster(period_labels::AbstractVector,
 
     result = Clustering.kmedoids(feature_dists, n_clusters)
     medoid_periods = getindex.(Ref(periods), result.medoids)
-    cluster_nperiods = sort(Dict(zip(medoid_periods, result.counts)))
-    period_clusters = sort(
-        Dict(
+    cluster_nperiods = sort!(OrderedDict(zip(medoid_periods, result.counts)))
+    period_clusters = sort!(
+        OrderedDict(
             periods[i] => medoid_periods[result.assignments[i]] for i in 1:length(periods)
         ),
     )
@@ -88,8 +88,8 @@ function find_representative_periods(simulation_dir::String,
     # Use the same representative periods if file already exists, otherwise create new clusters
     if isfile(representative_periods_file) && isfile(cluster_indices_file)
         representative_periods_data = read_data(representative_periods_file)
-        clusters = sort(
-            Dict(
+        clusters = sort!(
+            OrderedDict(
                 representative_periods_data[i, "Period"] =>
                     representative_periods_data[i, "Weight"] for
                 i in 1:DataFrames.nrow(representative_periods_data)
@@ -97,8 +97,8 @@ function find_representative_periods(simulation_dir::String,
         )
 
         cluster_indices_data = read_data(cluster_indices_file)
-        allperiods = sort(
-            Dict(
+        allperiods = sort!(
+            OrderedDict(
                 cluster_indices_data[i, "Period"] =>
                     cluster_indices_data[i, "Rep_Period"] for
                 i in 1:DataFrames.nrow(cluster_indices_data)

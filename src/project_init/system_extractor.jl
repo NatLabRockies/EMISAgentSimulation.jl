@@ -578,7 +578,9 @@ function _ownership_override(owner_row, column::AbstractString)
     (isempty(text) || lowercase(text) in ("na", "n/a")) && return nothing
     lowercase(text) in ("true", "false") && return lowercase(text) == "true"
     parsed = tryparse(Float64, text)
-    return parsed === nothing ? text : parsed
+    parsed === nothing && return text
+    return column in PROJECT_INTEGER_DEFAULT_FIELDS && isinteger(parsed) ? Int(parsed) :
+           parsed
 end
 
 """

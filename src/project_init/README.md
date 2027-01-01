@@ -19,7 +19,8 @@ folder, edit the CSVs, add your real system data, then run `initialize_emis_proj
  5. Add optional overrides only when your study needs custom market, finance, or
     case settings.
  6. Run `initialize_emis_project(input_dir; output_dir=project_root)`.
- 7. Run `new_emis_case(project_root, case_name; overrides=...)` for each scenario run.
+ 7. Run `validate_emis_project(project_root)` to check the initialized inputs
+ 8. Run `new_emis_case(project_root, case_name; overrides=...)` for each scenario run.
 
 Keep the user input folder separate from generated output. The input folder should
 contain only files the user provides or edits.
@@ -57,8 +58,11 @@ system and ownership choices rather than runtime defaults:
 
   - `projectexisting.csv`: existing-project ownership. Edit it to match the
     existing generators and investors in the supplied system.
-  - `devices_to_remove.csv`: devices to prune from the extracted PSY system. Keep
-    only the header when no devices should be removed.
+  - `devices_to_remove.csv`: devices to prune from the PSY system. Keep only the header
+    when no devices should be removed. Pruning applies at init (removed units never reach
+    `gen.csv` or `projectexisting.csv`), in the validator, and at run time. List any unit
+    that has no time series, such as zero-capacity hydro (`HydroDispatch,AUSTIN_1`).
+    Listing a removed unit in `projectexisting.csv` is an error.
 
 ## Optional User Inputs
 

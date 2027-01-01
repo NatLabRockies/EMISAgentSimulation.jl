@@ -9,6 +9,22 @@ function _read_csv_df(path::AbstractString)
     return DataFrames.DataFrame(CSV.File(path; stringtype = String))
 end
 
+function _validate_integer_columns(path::AbstractString, columns)
+    isfile(path) || return nothing
+    df = DataFrames.DataFrame(CSV.File(path))
+    for column in columns
+        column in names(df) || continue
+        for (row, value) in enumerate(df[!, column])
+            ismissing(value) && continue
+            value isa Integer || error(
+                "$(path) column $(column) row $(row) must be an integer, found $(repr(value)); " *
+                "remove decimal notation (for example, 2020.0 should be 2020)",
+            )
+        end
+    end
+    return nothing
+end
+
 function _as_string(value)
     return strip(string(value))
 end
@@ -304,6 +320,16 @@ function _validate_project_investor_bundles(investor_root::AbstractString)
     for investor in readdir(investor_root)
         investor_path = joinpath(investor_root, investor)
         isdir(investor_path) || continue
+        _validate_integer_columns(
+            joinpath(investor_path, "characteristics.csv"),
+            ("max_annual_projects", "retire_lookback"),
+        )
+        for filename in ("projectexisting.csv", "projectoptions.csv")
+            _validate_integer_columns(
+                joinpath(investor_path, filename),
+                ("Online Year", "Lagtime", "Capex Years", "Lifetime"),
+            )
+        end
         _validate_investor_market_bundle(investor_path)
     end
     return nothing
@@ -358,6 +384,14 @@ function _validate_psy_generator_names(
     system_path = joinpath(metadata["test_system_dir"], system_file)
     isfile(system_path) || error("Project system file not found: $(system_path)")
     sys = PSY.System(system_path; runchecks = false)
+    # Units listed in devices_to_remove.csv are pruned from the simulation, so they need no time series.
+    prune_system_devices!(
+        sys,
+        specify_pruned_units(
+            load_system_config(dirname(_base_project_paths(project_root)[1])),
+        );
+        warn_missing = false,
+    )
     generator_names(prime_mover) = [
         PSY.get_name(gen) for gen in
         PSY.get_components(
@@ -370,6 +404,7 @@ function _validate_psy_generator_names(
     vre_files = (
         ("WIND", "wind", generator_names(PSY.PrimeMovers.WT)),
         ("PV", "pv", generator_names(PSY.PrimeMovers.PVe)),
+        ("Hydro", "hydro", generator_names(PSY.PrimeMovers.HY)),
     )
     for scenario in readdir(ts_root)
         scenario_path = joinpath(ts_root, scenario)
@@ -383,7 +418,8 @@ function _validate_psy_generator_names(
                 isfile(path) || error("Missing $(kind) time series file: $(path)")
                 missing_generators = sort(setdiff(generators, names(_read_csv_df(path))))
                 isempty(missing_generators) || error(
-                    "$(path) has no column for $(kind) generator(s): $(join(missing_generators, ", "))",
+                    "$(path) has no column for $(kind) generator(s): $(join(missing_generators, ", ")). " *
+                    "Add a column, or list the unit in devices_to_remove.csv if it should not be simulated.",
                 )
             end
         end
@@ -482,6 +518,18 @@ function validate_emis_project(project_root::AbstractString)
 
     config_root, investor_root, ts_root = _base_project_paths(project_root)
 
+    metadata_path = joinpath(project_root, "project_metadata.csv")
+    if isfile(metadata_path)
+        metadata = _read_project_metadata(project_root)
+        test_system_dir = get(metadata, "test_system_dir", "")
+        if !isempty(test_system_dir)
+            _validate_integer_columns(
+                joinpath(test_system_dir, "RTS_Data", "SourceData", "reserves.csv"),
+                ("Timeframe (sec)",),
+            )
+        end
+    end
+
     for filename in ("zones.csv", "technologies.csv", "scenarios.csv")
         _project_csv_file(config_root, filename)
     end
@@ -492,6 +540,7 @@ function validate_emis_project(project_root::AbstractString)
     end
 
     _validate_probability_sum(config_root)
+    _validate_integer_columns(joinpath(config_root, "scenarios.csv"), ("weather_year",))
     _validate_load_zone_columns(config_root, ts_root)
     _validate_option_techs(config_root, investor_root)
     _validate_technology_finance_coverage(config_root, investor_root)
