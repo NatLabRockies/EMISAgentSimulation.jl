@@ -245,3 +245,15 @@ same 102 figures, ~1.7 GB of `df_all_*.csv` in the plot folder. — jobs 2017372
 6. "Average Annual System Cost" divisor: hard-coded 19 → `--num-years`.
 7. Post-processing with `--run` stops if no `--category` is a substring of a run name (was: header-only tables).
 — plan §6 — 2026-12-02
+8. Default figure format is png only (was png + pdf): `config.jl` `fig_formats`/`--formats`, `templates/plot_settings.yaml`,
+   `postprocessing/templates/submit_workflow.py`. Pass `--formats png,pdf` (or `formats:` in the YAML) for PDFs. The slide
+   deck (`slides/make_slides.py`) needs png. — 2027-01-01
+9. ORDC figures (`plotting/src/ordc.jl`): runs take `MPL_CYCLE` and technologies `map_color_tech` through the EMIS name
+   of each ORDC label (`ORDC_TECH_EMIS`; GT = lighter Gas-CT), as the other plots (was an ORDC-only palette); the grey
+   note under each figure is gone; one framed horizontal legend at the bottom (`olegend!`), which reorders a full
+   multi-row grid so entries read row by row (Makie fills nbanks > 1 column by column). Data and tables unchanged.
+   Checked on ercot_20261229 ORDC y1-2 + horizon: jobs 20838597, 20839766. — 2027-01-01
+10. PRAS shortfall heat maps (`plot_pras_shortfall`): OrRd_9, linear, one color range per load scenario shared by all runs
+    and investment years, as the C4 EUE heat maps (`/projects/gridra/C4-TestSystems/4-postprocessing/eue_heatmap_utils.jl`,
+    one scale per region); was Makie `:hot` with one range per figure. One range for all scenarios blanked the low
+    scenario (ERCOT: scenario 1 max 647 MWh vs scenario 2 max 526,900 MWh; job 20844175). — 2027-01-01
