@@ -193,6 +193,9 @@ same 102 figures, ~1.7 GB of `df_all_*.csv` in the plot folder. — jobs 2017372
   sheets (`generation.jl:13`), so storage charging counts negative. Un-plotted pp output (pp_after, 20261229_no_ordc
   y1-4) vs the plotted y4 folder: all techs equal except LDES y4 (pp 5,837 GWh, plotting −1,011 GWh; BA is 0 in both).
   The generation figures show the plotting (net) version.
+  **FIXED [aa/port_viz_pr59] — 2027-01-01:** `plot_generation` now reads post-processing's file and writes nothing into
+  the post-processing folder (`write_gen_output_by_type_year` removed). Output folders plotted before still hold the
+  plotting version until post-processed again.
 - **`net_load_timeseries.csv` changes while the run is still going:** `parse_net_load` reads `<run>/timeseries_data_files/
   <scenario>/sim_year_<y>/Net Load Data/load_n_vg_data.csv`, which the live run rewrites for every year (sim_year_1
   included) and sums the WT/PVe columns of the decided projects. Post-processing the same 4 years at 11:03 and 19:36 gave
@@ -277,3 +280,6 @@ same 102 figures, ~1.7 GB of `df_all_*.csv` in the plot folder. — jobs 2017372
     written, unchanged. Plotting reads it: the investment table and figures are drawn (simulated builds only, year 1 = 0),
     and the retirement table/figures no longer include cancelled builds (with the file present). Total and derated
     unchanged. — 2027-01-01
+12. Generation figures use post-processing's `gen_output_by_type_year_<first stage>.csv` (storage =
+    discharge, hours >= 0) instead of plotting's recomputation (every hour, storage net of charging); other technologies
+    unchanged. Plotting no longer writes into the post-processing folder. — 2027-01-01
