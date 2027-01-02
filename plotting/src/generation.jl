@@ -1,20 +1,7 @@
-# Port of write_gen_output_by_type_year and plot_generation (EMISPlotting/viz_utils.py).
-
-"""write_gen_output_by_type_year: sum each technology's hourly first-stage generation per year and write
-gen_output_by_type_year_<ms>.csv INTO the post-processing run folder (as the Python does)."""
-function write_gen_output_by_type_year(scen_dir, ms)
-    sheets = read_workbook(joinpath(scen_dir, "gen_output_by_type_hour_" * ms * ".xlsx"); sheet_name = nothing,
-                           header = nothing)
-    delete_sheet!(sheets, "Sheet1")
-    out = DataFrame()
-    for (key, d) in sheets
-        hours = names(d)[2:end]                      # drop the enumerated 'Year' column
-        dfk = DataFrame("Year" => collect(1:nrow(d)), key => row_sums(d, hours))
-        out = (nrow(out) == 0 && ncol(out) == 0) ? dfk : sort!(outerjoin(out, dfk; on = "Year"), "Year")
-    end
-    select!(out, Not("Year"))
-    CSV.write(joinpath(scen_dir, "gen_output_by_type_year_" * ms * ".csv"), out; missingstring = "")
-end
+# Port of plot_generation (EMISPlotting/viz_utils.py).
+# Reads post-processing's gen_output_by_type_year_<first stage>.csv (hours >= 0 only, so storage = discharge). The
+# Python (and this port until Jan 2027) first rewrote that file in the post-processing folder from the hourly sheets,
+# summing every hour (storage net of charging, e.g. LDES -1,011 vs 5,837 GWh in ERCOT year 4).
 
 function plot_generation()
     c = cfg()
@@ -24,7 +11,6 @@ function plot_generation()
         for scenario in c.scenarios_list
             println("   -- Gathering $result: scenario=$scenario --")
             first_stage = get_first_stage(scenario)
-            write_gen_output_by_type_year(joinpath(c.root_dir, scenario), first_stage)
             scen_dir = joinpath(c.root_dir, scenario)
             res_dir = joinpath(scen_dir, "$(result)_$(first_stage).csv")
             isfile(res_dir) || continue
