@@ -188,6 +188,11 @@ same 102 figures, ~1.7 GB of `df_all_*.csv` in the plot folder. — jobs 2017372
   *hypothesis:* summed from hourly sheets keeping negative storage output), not the post-processing one. Compare it only
   between outputs that were both plotted or both not. Seen: ercot_20261229_ordc_y4 files stamped 11:18 by plot job
   j2196595 while post-processing ended 11:03; LDES y4 −1.01e6 (plotting) vs 5.84e6 (pp, negatives filtered). — 2026-12-31
+  **Confirmed (hypothesis above) — 2027-01-01:** post-processing sums only hours ≥ 0 of `capacity_factors_<ms>` × maxcap
+  (`postprocessing/src/utils/capacitiy_results.jl:293`); plotting sums every hour of the `gen_output_by_type_hour_<ms>`
+  sheets (`generation.jl:13`), so storage charging counts negative. Un-plotted pp output (pp_after, 20261229_no_ordc
+  y1-4) vs the plotted y4 folder: all techs equal except LDES y4 (pp 5,837 GWh, plotting −1,011 GWh; BA is 0 in both).
+  The generation figures show the plotting (net) version.
 - **`net_load_timeseries.csv` changes while the run is still going:** `parse_net_load` reads `<run>/timeseries_data_files/
   <scenario>/sim_year_<y>/Net Load Data/load_n_vg_data.csv`, which the live run rewrites for every year (sim_year_1
   included) and sums the WT/PVe columns of the decided projects. Post-processing the same 4 years at 11:03 and 19:36 gave
@@ -207,6 +212,16 @@ same 102 figures, ~1.7 GB of `df_all_*.csv` in the plot folder. — jobs 2017372
   combined `investment_cap_by_year.csv`, which has data, e.g. 8400-10200 MW PVe per year). `df_cap_investment_cap_by_year.csv`
   is header-only and the `investment_cap_by_year_*` figures are missing; same with the original EMISPlotting. Use the
   combined CSV directly until fixed. — job 20164032 step 5/6b — 2026-12-02
+  **FIXED [aa/port_viz_pr59] — 2027-01-01:** post-processing writes `capacity_by_year.csv` (`write_capacity_by_year`,
+  `postprocessing/src/utils/capacitiy_results.jl`) and `plot_capacity` reads it when present (older outputs fall back to
+  the per-tech files, so their investment table stays empty until post-processed again). Also found: the old
+  `investment_cap_by_year.csv` row 1 is the whole existing fleet (existing units have construction year 1; e.g. ERCOT
+  20261229_no_ordc row 1 = 127,333 MW = total year-1 capacity), and cancelled builds (retirement year <= construction
+  year; a 200 MW CT with construction year 4, retirement year 3) count as investment in their construction year and in
+  `retire_cap_by_year_<tech>` in their cancellation year although never online. Job 20849913 +
+  `/scratch/aayad/pr59_compare/capfile/check_capfile.py`: total/derated equal the per-tech files, retirement + cancelled
+  = `retire_cap_by_year_<tech>`, total(y) = total(y-1) + investment(y) - retirement(y) exactly, all other 351 pp files
+  identical to the pre-change baseline except `net_load_timeseries.csv` (live run, see above).
 - **Post-processing runtime is unpredictable (not the CSV port).** Same run, same loading code: 3 h 31 min and
   4 h 52 min (new) vs 28 min and 1 h 02 min (original). The slow section moves: ED hourly gen 3 h 11 min in one run and
   4 min in the next; data loading (`prepare_output`, h5 reads) 4.6 h vs 17 min; the original's `price_by_hour_ed`
@@ -257,3 +272,8 @@ same 102 figures, ~1.7 GB of `df_all_*.csv` in the plot folder. — jobs 2017372
     and investment years, as the C4 EUE heat maps (`/projects/gridra/C4-TestSystems/4-postprocessing/eue_heatmap_utils.jl`,
     one scale per region); was Makie `:hot` with one range per figure. One range for all scenarios blanked the low
     scenario (ERCOT: scenario 1 max 647 MWh vs scenario 2 max 526,900 MWh; job 20844175). — 2027-01-01
+11. New post-processing output `capacity_by_year.csv` (year, tech, total_mw, derated_mw, existing_mw, investment_mw,
+    retirement_mw, cancelled_mw; definitions in the `write_capacity_by_year` docstring); the old capacity files are still
+    written, unchanged. Plotting reads it: the investment table and figures are drawn (simulated builds only, year 1 = 0),
+    and the retirement table/figures no longer include cancelled builds (with the file present). Total and derated
+    unchanged. — 2027-01-01
