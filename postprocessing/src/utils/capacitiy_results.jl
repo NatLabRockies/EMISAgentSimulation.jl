@@ -15,6 +15,64 @@ function replace_nan_with_zero!(data::Dict)
     end
 end
 
+"""
+    write_capacity_by_year(output_dir, projects, types, num_years, total, derated)
+
+Write `capacity_by_year.csv`: one row per year and technology (EMIS type code) with, in MW,
+- `total_mw`, `derated_mw`: the same numbers as the `total_` and `derated_cap_by_year_<tech>` files (`total`, `derated`
+  are the per-type year vectors `extra_process` already computed; a unit is online in year y if construction year <= y <
+  retirement year);
+- `existing_mw`: capacity online in the year from units online at the start (construction year <= 1; existing units
+  are created with construction year 1 and simulated builds get a decision year >= 2, so none comes online in year 1);
+- `investment_mw`: simulated builds coming online in the year (construction year = year >= 2, retirement year later),
+  so 0 in year 1;
+- `retirement_mw`: units leaving the fleet in the year after being online (retirement year = year; existing units, or
+  builds with construction year < retirement year);
+- `cancelled_mw`: simulated builds retired (cancelled) in the year before coming online (retirement year <= construction
+  year).
+Then total(1) = existing(1) and total(y) = total(y-1) + investment(y) - retirement(y) for y >= 2; a warning is logged
+where that fails.
+
+The older capacity files are still written, unchanged. They differ from this file in two ways: `investment_cap_by_year`
+puts the whole existing fleet in year 1, and both it and `retire_cap_by_year_<tech>` also count cancelled builds (as
+investment in their construction year and retirement in their cancellation year).
+"""
+function write_capacity_by_year(output_dir, projects, types, num_years, total, derated)
+    existing, investment, retirement, cancelled = (Dict(t => zeros(num_years) for t in types) for _ in 1:4)
+    for project in projects
+        t = EIS.get_type(EIS.get_tech(project))
+        haskey(existing, t) || continue
+        cy, ry, cap = EIS.get_construction_year(project), EIS.get_retirement_year(project), EIS.get_maxcap(project)
+        new_build = cy >= 2
+        for y in 1:num_years
+            !new_build && cy <= y < ry && (existing[t][y] += cap)
+            new_build && cy == y && ry > cy && (investment[t][y] += cap)
+            ry == y && (new_build && ry <= cy ? (cancelled[t][y] += cap) : (retirement[t][y] += cap))
+        end
+    end
+    df = DataFrame(year = Int[], tech = String[], total_mw = Float64[], derated_mw = Float64[], existing_mw = Float64[],
+                   investment_mw = Float64[], retirement_mw = Float64[], cancelled_mw = Float64[])
+    for y in 1:num_years, t in types
+        push!(df, (y, t, total[t][y], derated[t][y], existing[t][y], investment[t][y], retirement[t][y],
+                   cancelled[t][y]))
+    end
+    for col in names(df)[3:end]
+        replace!(df[!, col], NaN => 0.0)
+    end
+    # stock-flow check: total changes only by investment and retirement
+    for t in types
+        abs(total[t][1] - existing[t][1]) > 1e-6 * max(1.0, total[t][1]) &&
+            @warn "capacity_by_year: $t year 1: total $(total[t][1]) MW != existing $(existing[t][1]) MW"
+        for y in 2:num_years
+            d = total[t][y] - total[t][y - 1] - investment[t][y] + retirement[t][y]
+            abs(d) > 1e-6 * max(1.0, total[t][y]) &&
+                @warn "capacity_by_year: $t year $y: total - previous total - investment + retirement = $d MW"
+        end
+    end
+    CSV.write(joinpath(output_dir, "capacity_by_year.csv"), df)
+    return df
+end
+
 function extra_process(
     scena_value::String,
     results_dir::String,
@@ -716,6 +774,8 @@ function extra_process(
             end
         end
     end
+    write_capacity_by_year(output_dir, projects_all, types, num_years, total_cap_by_tech[scenario],
+                           yearly_derated_cap_by_tech[scenario])
     total_cap_df = DataFrame()
     yearly_derated_cap_df = DataFrame()
 

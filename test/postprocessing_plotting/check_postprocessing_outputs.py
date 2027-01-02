@@ -57,6 +57,7 @@ FLAT = {
     "investment_cap_by_tech": None, "retirement_cap_by_tech": None,
     "total_cap_by_tech": None, "yearly_derated_cap_by_tech": None,
     "total_cap_by_year": None, "yearly_derated_cap_by_year": None,
+    "capacity_by_year": None,  # one row per year and technology (write_capacity_by_year)
 }
 for t in TECH_FILE_SUFFIX:
     FLAT[f"total_cap_by_year_{t}"] = None

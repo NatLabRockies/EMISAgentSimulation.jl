@@ -87,6 +87,9 @@ const npv_by_investor_results_list = ["realized_revenues_by_investor", "cost_by_
 const rrp_results_list = ["realized_revenues_by_product"]
 const sc_results_list = ["Total_Cost"]
 const cap_results_list = ["total_cap_by_year", "investment_cap_by_year", "retire_cap_by_year", "derated_cap_by_year"]
+# column of post-processing's capacity_by_year.csv holding each capacity result
+const cap_by_year_column = Dict("total_cap_by_year" => "total_mw", "investment_cap_by_year" => "investment_mw",
+                                "retire_cap_by_year" => "retirement_mw", "derated_cap_by_year" => "derated_mw")
 const gen_results_list = ["gen_output_by_type_year"]
 const ra_results_list = ["neue", "lole"]
 const pras_results_list = ["pras_results"]

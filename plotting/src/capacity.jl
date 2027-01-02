@@ -26,7 +26,21 @@ function plot_capacity()
             println("   -- Gathering $result: scenario=$scenario --")
             scen_dir = joinpath(c.root_dir, scenario)
             cols = Pair{String, Vector}[]
-            for tech in all_techs_csv_list
+            cap_file = joinpath(scen_dir, "capacity_by_year.csv")
+            if isfile(cap_file)
+                # post-processing's capacity_by_year.csv (one row per year and technology); investment = simulated
+                # builds only, without the existing fleet that investment_cap_by_year.csv puts in year 1
+                all_cap = read_csv(cap_file)
+                col = cap_by_year_column[result]
+                for tech in all_techs_csv_list
+                    rows = sort(all_cap[all_cap.tech .== tech_csv_to_tech[tech], :], :year)
+                    nrow(rows) == 0 && continue
+                    push!(cols, tech_csv_to_tech[tech] => collect(rows[!, col]))
+                end
+            end
+            # outputs post-processed before capacity_by_year.csv: one <result>_<tech>.csv per technology (none for
+            # investments, so that table stays empty)
+            for tech in (isempty(cols) ? all_techs_csv_list : String[])
                 lower = joinpath(scen_dir, result * "_" * tech * ".csv")
                 tech_dir = isfile(lower) ? lower : joinpath(scen_dir, result * "_" * uppercase(tech) * ".csv")
                 isfile(tech_dir) || continue

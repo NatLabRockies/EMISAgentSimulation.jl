@@ -48,13 +48,9 @@ for result in ["total_cap_by_year", "investment_cap_by_year", "retire_cap_by_yea
     FIGURES += [f"capacity/{result}_stacked_{L}", f"capacity/{result}_1"]
 
 # Known pre-existing bugs (same in the original EMISPlotting): reported as KNOWN, not counted as failures.
-# BUG (fix after the port, see PROGRESS.md Findings 4): plot_capacity reads <result>_<tech>.csv per technology, but
-# post-processing writes investments only as the combined investment_cap_by_year.csv -> empty table, no figures.
-KNOWN = {
-    "data table df_cap_investment_cap_by_year.csv is empty",
-    f"figure capacity/investment_cap_by_year_stacked_{L} missing",
-    "figure capacity/investment_cap_by_year_1 missing",
-}
+# (Empty investment table/figures: fixed Jan 2027 by capacity_by_year.csv; outputs post-processed before that still
+# have it.)
+KNOWN = set()
 
 if not os.path.isdir(args.plot_dir):
     print(f"FAIL plot folder missing: {args.plot_dir}\nFAILED")
